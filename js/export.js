@@ -1,5 +1,5 @@
 // النسخ الاحتياطي: تصدير JSON/CSV واستيراد JSON
-import { snapshot, state, importData } from './store.js';
+import { snapshot, state, importData, markBackupDone } from './store.js';
 import { todayStr } from './util.js';
 import { EXPENSE_CATS } from './models.js';
 
@@ -26,8 +26,11 @@ export async function saveFile(name, mime, text) {
   return true;
 }
 
-export const exportJSON = () =>
-  saveFile(`lifehub-backup-${todayStr()}.json`, 'application/json', JSON.stringify(snapshot(), null, 2));
+export async function exportJSON() {
+  const ok = await saveFile(`lifehub-backup-${todayStr()}.json`, 'application/json', JSON.stringify(snapshot(), null, 2));
+  if (ok) await markBackupDone(); // يُسجَّل تاريخ آخر نسخة بعد نجاح الحفظ/المشاركة
+  return ok;
+}
 
 const csvCell = (s) => '"' + String(s ?? '').replace(/"/g, '""') + '"';
 
@@ -62,9 +65,27 @@ export function validateBackup(data) {
   return { settings: data.settings, tasks: arr('tasks'), ideas: arr('ideas'), expenses: arr('expenses'), needs: arr('needs') };
 }
 
-/** يقرأ ملف JSON ويستورده. mode: 'merge' | 'replace' */
-export async function importFromFile(file, mode) {
-  const data = validateBackup(JSON.parse(await file.text()));
+/** يقرأ الملف ويتحقق منه دون تغيير أي بيانات */
+export async function parseBackupFile(file) {
+  let json;
+  try {
+    json = JSON.parse(await file.text());
+  } catch {
+    throw new Error('الملف ليس JSON صالحًا.');
+  }
+  return validateBackup(json);
+}
+
+export const summarize = (d) =>
+  `المهام: ${d.tasks.length} • الأفكار: ${d.ideas.length} • المصروفات: ${d.expenses.length} • الاحتياجات: ${d.needs.length}`;
+
+/** يستورد بيانات سبق التحقق منها. mode: 'merge' | 'replace' */
+export async function importParsed(data, mode) {
   await importData(data, mode);
   return data.tasks.length + data.ideas.length + data.expenses.length + data.needs.length;
+}
+
+/** يقرأ ملف JSON ويستورده. mode: 'merge' | 'replace' */
+export async function importFromFile(file, mode) {
+  return importParsed(await parseBackupFile(file), mode);
 }

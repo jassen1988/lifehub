@@ -1,6 +1,6 @@
 import { state, allTags } from '../store.js';
 import { IDEA_STATUS } from '../models.js';
-import { ui } from '../ui.js';
+import { ui, icon } from '../ui.js';
 import { esc, fmtDayShort } from '../util.js';
 import { badge, empty, msToDateStr } from './common.js';
 
@@ -30,8 +30,11 @@ export function renderIdeas() {
       <div class="foot">
         ${
           i.convertedAt
-            ? '<span class="ok">✓ تم التحويل إلى مهمة</span>'
-            : `<button class="btn-s" data-act="convert-idea" data-id="${i.id}">↩︎ حوّل إلى مهمة اليوم</button>`
+            ? `<span class="ok ico-line">${icon('check-circle')}تم التحويل إلى مهمة</span>`
+            : `<div class="btns">
+                <button class="btn-s" data-act="convert-idea" data-id="${i.id}" data-today="1">${icon('corner-down-left')}مهمة اليوم</button>
+                <button class="btn-s alt" data-act="convert-idea" data-id="${i.id}">${icon('list')}إلى المهام</button>
+              </div>`
         }
         <small class="muted">${fmtDayShort(msToDateStr(i.createdAt))}</small>
       </div>
@@ -43,5 +46,5 @@ export function renderIdeas() {
   <div class="page-head"><h1>خزنة الأفكار</h1></div>
   <div class="chips">${statusChips}</div>
   ${tagChips}
-  ${list.length ? cards : empty('💡', 'لا أفكار هنا', 'سجّل فكرتك قبل أن تضيع')}`;
+  ${list.length ? cards : empty('bulb', 'لا أفكار هنا', 'سجّل فكرتك قبل أن تضيع', 'var(--orange)')}`;
 }

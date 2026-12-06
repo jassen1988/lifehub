@@ -154,10 +154,11 @@ export async function toggleTask(id) {
   await save('task', t);
 }
 
-export async function convertIdea(id) {
+/** يحوّل فكرة إلى مهمة. today=true → مهمة اليوم، false → مهمة بلا تاريخ في قائمة المهام */
+export async function convertIdea(id, { today = true } = {}) {
   const idea = find('idea', id);
   if (!idea || idea.convertedAt) return;
-  await save('task', newTask({ title: idea.title, notes: idea.notes, dueDate: todayStr(), sourceIdeaId: idea.id }));
+  await save('task', newTask({ title: idea.title, notes: idea.notes, dueDate: today ? todayStr() : null, sourceIdeaId: idea.id }));
   idea.convertedAt = Date.now();
   await save('idea', idea);
 }
@@ -168,6 +169,24 @@ export async function moveTaskToToday(id) {
   t.dueDate = todayStr();
   await save('task', t);
 }
+
+/** ينقل المهام غير المنجزة (المتأخرة أو بلا تاريخ) إلى اليوم. يرجع عدد ما نُقل */
+export async function moveToToday(which, context = null) {
+  const today = todayStr();
+  const pick = (t) =>
+    !t.isDone &&
+    (!context || t.context === context) &&
+    (which === 'overdue' ? t.dueDate && t.dueDate < today : !t.dueDate);
+  const list = state.tasks.filter(pick);
+  for (const t of list) {
+    t.dueDate = today;
+    await save('task', t);
+  }
+  return list.length;
+}
+
+export const markBackupDone = () => saveSettings({ lastBackupAt: Date.now() });
+export const hasExpenseForNeed = (needId) => state.expenses.some((e) => e.sourceNeedId === needId);
 
 // ---------- محدِّدات ----------
 export const rateFor = (code) =>
@@ -195,6 +214,12 @@ export function upcomingGroups() {
 
 export const undatedTasks = () =>
   state.tasks.filter((t) => !t.isDone && !t.dueDate).sort(byPriorityDesc);
+
+export const inContext = (list, ctx) => (ctx ? list.filter((t) => t.context === ctx) : list);
+export const overdueTasks = () => {
+  const today = todayStr();
+  return state.tasks.filter((t) => !t.isDone && t.dueDate && t.dueDate < today);
+};
 
 export const remainingToday = () => todayTasks().filter((t) => !t.isDone).length;
 

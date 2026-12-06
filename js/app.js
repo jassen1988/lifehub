@@ -1,7 +1,7 @@
 // نقطة الدخول: الإقلاع، العرض، الأحداث، القفل، تسجيل Service Worker
 import * as store from './store.js';
-import { state, subscribe, toggleTask, convertIdea, moveTaskToToday, find, save, wipeAll, saveSettings } from './store.js';
-import { ui, icon, toast } from './ui.js';
+import { state, subscribe, toggleTask, convertIdea, moveTaskToToday, moveToToday, find, save, wipeAll, saveSettings } from './store.js';
+import { ui, icon, iconBox, toast } from './ui.js';
 import { parseAmount, addMonthsKey, monthKey, todayStr } from './util.js';
 import { renderToday } from './views/today.js';
 import { renderIdeas } from './views/ideas.js';
@@ -10,7 +10,7 @@ import { renderInsights } from './views/insights.js';
 import { openQuickAdd, openEditTask, openEditIdea, openEditExpense, openEditNeed, openLogPrice, openPinSetup, openPinVerify } from './sheets.js';
 import * as lock from './lock.js';
 import * as notify from './notify.js';
-import { exportJSON, exportCSV, importFromFile } from './export.js';
+import { exportJSON, exportCSV, parseBackupFile, importParsed, summarize } from './export.js';
 
 const $ = (s) => document.querySelector(s);
 const VIEWS = { today: renderToday, ideas: renderIdeas, finance: renderFinance, insights: renderInsights };
@@ -59,9 +59,20 @@ const A = {
   'open-needs': () => ((ui.tab = 'finance'), (ui.financeSeg = 'needs'), (ui.screen = null), paint()),
   'edit-idea': (el) => openEditIdea(el.dataset.id),
   'convert-idea': async (el) => {
-    await convertIdea(el.dataset.id);
-    toast('تم التحويل إلى مهمة اليوم ✓', 2000);
+    const today = !!el.dataset.today;
+    await convertIdea(el.dataset.id, { today });
+    toast(today ? 'تم التحويل إلى مهمة اليوم' : 'أُضيفت إلى قائمة المهام (بدون تاريخ)', 2200);
   },
+  'task-ctx': (el) => ((ui.taskContext = el.dataset.v || null), paint()),
+  'move-overdue': async () => {
+    const n = await moveToToday('overdue', ui.taskContext);
+    toast(n ? `نُقلت ${n} مهام إلى اليوم` : 'لا مهام متأخرة');
+  },
+  'move-undated': async () => {
+    const n = await moveToToday('undated', ui.taskContext);
+    toast(n ? `نُقلت ${n} مهام إلى اليوم` : 'لا مهام بلا تاريخ');
+  },
+  'need-to-expense': (el) => openLogPrice(el.dataset.id),
   'idea-status': (el) => ((ui.ideaStatus = el.dataset.v || null), paint()),
   'idea-tag': (el) => ((ui.ideaTag = ui.ideaTag === el.dataset.v ? null : el.dataset.v), paint()),
   'fin-seg': (el) => ((ui.financeSeg = el.dataset.v), paint()),
@@ -147,7 +158,7 @@ document.addEventListener('change', async (e) => {
         el.checked = false;
         try {
           await lock.enableBiometric();
-          toast('تم تفعيل Face ID ✓', 2000);
+          toast('تم تفعيل Face ID', 2000);
         } catch {
           toast('تعذّر تفعيل Face ID على هذا الجهاز');
         }
@@ -159,10 +170,12 @@ document.addEventListener('change', async (e) => {
       const file = el.files && el.files[0];
       el.value = '';
       if (!file) return;
-      if (!confirm('استيراد النسخة الاحتياطية من الملف؟')) return;
+      const data = await parseBackupFile(file); // يرمي خطأ مفهومًا لو الملف غير صالح
+      const sm = summarize(data);
+      if (!confirm(`محتوى الملف:\n${sm}\n\nمتابعة الاستيراد؟`)) return;
       const mode = confirm('استبدال كل البيانات الحالية بمحتوى الملف؟\n\nموافق = استبدال\nإلغاء = دمج مع الموجود') ? 'replace' : 'merge';
-      const n = await importFromFile(file, mode);
-      toast(`تم استيراد ${n} عنصر ✓`);
+      const n = await importParsed(data, mode);
+      toast(`تم استيراد ${n} عنصر`);
     }
   } catch (err) {
     toast(err && err.message ? err.message : 'حدث خطأ');
@@ -258,7 +271,7 @@ function maybeInstallBanner() {
   $('#banner').innerHTML = `
     <div class="install">
       <b>ثبّت التطبيق أولًا</b>
-      <p>اضغط زر المشاركة ⬆︎ في Safari ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك. بيانات Safari منفصلة عن بيانات التطبيق المثبّت، فلا تُدخل بياناتك قبل التثبيت.</p>
+      <p>اضغط زر المشاركة ${icon('upload')} في Safari ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك. بيانات Safari منفصلة عن بيانات التطبيق المثبّت، فلا تُدخل بياناتك قبل التثبيت.</p>
       <button class="link" data-act="dismiss-banner">إخفاء</button>
     </div>`;
 }
@@ -282,7 +295,7 @@ async function boot() {
     await lock.loadLock();
     if (r.restoredFromBackup) toast('تمت استعادة بياناتك من النسخة الاحتياطية المحلية', 5000);
   } catch (err) {
-    $('#view').innerHTML = `<div class="empty"><div class="e">⚠️</div><b>تعذّر فتح التخزين المحلي</b><p>${String(err && err.message ? err.message : err)}<br>تأكد أنك لا تستخدم التصفح الخاص.</p></div>`;
+    $('#view').innerHTML = `<div class="empty"><div class="e">${iconBox('alert', 'var(--orange)', 'lg')}</div><b>تعذّر فتح التخزين المحلي</b><p>${String(err && err.message ? err.message : err)}<br>تأكد أنك لا تستخدم التصفح الخاص.</p></div>`;
     return;
   }
   subscribe(render);

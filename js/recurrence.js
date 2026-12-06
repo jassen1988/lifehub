@@ -36,6 +36,7 @@ export function spawnNext(task, today) {
     title: task.title,
     notes: task.notes,
     priority: task.priority,
+    context: task.context || null,
     recurrence: rule,
     dueDate: advance(rule, base, steps),
     reminderAt,

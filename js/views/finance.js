@@ -1,6 +1,6 @@
-import { state, expensesInMonth, sumBase } from '../store.js';
+import { state, expensesInMonth, sumBase, hasExpenseForNeed } from '../store.js';
 import { EXPENSE_CATS, NEED_CATS, PRIORITIES } from '../models.js';
-import { ui } from '../ui.js';
+import { ui, icon, iconBox } from '../ui.js';
 import { esc, todayStr, monthKey, fmtDayShort, money, num } from '../util.js';
 import { priorityBadge, empty } from './common.js';
 
@@ -14,16 +14,20 @@ export function renderFinance() {
 
 function budgetCard(spent, budget, base) {
   const ratio = budget > 0 ? spent / budget : 0;
-  const tint = ratio >= 1 ? 'var(--red)' : ratio >= 0.8 ? 'var(--orange)' : 'var(--green)';
+  const c = ratio >= 1 ? 'var(--red)' : ratio >= 0.8 ? 'var(--orange)' : 'var(--green)';
   if (budget <= 0) {
-    return `<div class="card">
-      <div class="between"><b>ميزانية الشهر</b></div>
+    return `<div class="card budget">
+      <div class="between"><div class="hrow">${iconBox('wallet', 'var(--blue)', 'sm')}<b>ميزانية الشهر</b></div></div>
       <p class="footnote">لم تُحدَّد ميزانية بعد — اضبطها من تبويب التحليلات.</p>
       <b>المصروف حتى الآن: ${money(spent, base)}</b></div>`;
   }
-  return `<div class="card">
-    <div class="between"><b>ميزانية الشهر</b><b style="color:${tint}">${num(Math.min(ratio, 9.99) * 100)}٪</b></div>
-    <div class="progress"><i style="width:${Math.min(ratio, 1) * 100}%;background:${tint}"></i></div>
+  const pct = Math.min(ratio, 9.99) * 100;
+  return `<div class="card budget" style="--c:${c}">
+    <div class="between">
+      <div class="hrow">${iconBox('wallet', c, 'sm')}<b>ميزانية الشهر</b></div>
+      <div class="pct"><b>${num(pct)}٪</b><small>مستهلك</small></div>
+    </div>
+    <div class="progress lg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(pct, 100))}"><i style="width:${Math.min(ratio, 1) * 100}%"></i></div>
     <div class="between">
       <div><small class="muted">المصروف</small><div><b>${money(spent, base)}</b></div></div>
       <div class="end"><small class="muted">${budget >= spent ? 'المتبقي' : 'تجاوز بـ'}</small>
@@ -39,7 +43,7 @@ function renderExpenses() {
       const cat = EXPENSE_CATS[e.category] || EXPENSE_CATS.home;
       return `
     <div class="row" data-act="edit-expense" data-id="${e.id}">
-      <span class="cat" style="background:${cat.color}">${cat.emoji}</span>
+      ${iconBox(cat.icon, cat.color, 'md')}
       <div class="grow"><div class="title">${esc(e.title)}</div><div class="sub">${cat.title} • ${fmtDayShort(e.date)}</div></div>
       <div class="end"><b>${money(e.amount, e.currency)}</b>${e.currency !== base ? `<div class="sub">≈ ${money(e.amount * e.rateToBase, base)}</div>` : ''}</div>
     </div>`;
@@ -48,11 +52,11 @@ function renderExpenses() {
   return `
   ${budgetCard(sumBase(list), state.settings.monthlyBudget, base)}
   <h3 class="section-title">مصروفات هذا الشهر</h3>
-  ${list.length ? `<div class="list">${rows}</div>` : empty('💳', 'لا مصروفات بعد', 'اضغط + لتسجيل أول مصروف')}`;
+  ${list.length ? `<div class="list">${rows}</div>` : empty('credit-card', 'لا مصروفات بعد', 'اضغط + لتسجيل أول مصروف', 'var(--blue)')}`;
 }
 
 function renderNeeds() {
-  if (!state.needs.length) return empty('🛒', 'القائمة فارغة', 'أضف ما تحتاجه عبر زر +');
+  if (!state.needs.length) return empty('cart', 'القائمة فارغة', 'أضف ما تحتاجه عبر زر +', 'var(--orange)');
   return Object.entries(NEED_CATS)
     .map(([key, cat]) => {
       const items = state.needs
@@ -60,13 +64,14 @@ function renderNeeds() {
         .sort((a, b) => Number(a.isBought) - Number(b.isBought) || b.urgency - a.urgency || a.createdAt - b.createdAt);
       if (!items.length) return '';
       return `
-      <h3 class="section-title">${cat.emoji} ${cat.title}</h3>
+      <h3 class="section-title icon-title">${iconBox(cat.icon, cat.color, 'xs')}${cat.title}</h3>
       <div class="list">${items
         .map(
           (n) => `
         <div class="row ${n.isBought ? 'done' : ''}" data-act="edit-need" data-id="${n.id}">
-          <button class="check ${n.isBought ? 'on' : ''}" style="--c:${PRIORITIES[n.urgency].color}" data-act="toggle-need" data-id="${n.id}" aria-label="${n.isBought ? 'إلغاء الشراء' : 'تم الشراء'}">${n.isBought ? '✓' : ''}</button>
+          <button class="check ${n.isBought ? 'on' : ''}" style="--c:${PRIORITIES[n.urgency].color}" data-act="toggle-need" data-id="${n.id}" aria-label="${n.isBought ? 'إلغاء الشراء' : 'تم الشراء'}">${n.isBought ? icon('check') : ''}</button>
           <div class="grow title">${esc(n.title)}</div>
+          ${!hasExpenseForNeed(n.id) ? `<button class="pill" data-act="need-to-expense" data-id="${n.id}">${icon('credit-card')}كمصروف</button>` : `<span class="muted" title="سُجّل كمصروف">${icon('check-circle')}</span>`}
           ${!n.isBought ? priorityBadge(n.urgency) : ''}
         </div>`
         )

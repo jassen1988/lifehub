@@ -16,18 +16,26 @@ export const IDEA_STATUS = {
 };
 
 export const EXPENSE_CATS = {
-  home: { title: 'المنزل', emoji: '🏠', color: '#0A84FF' },
-  groceries: { title: 'البقالة', emoji: '🛒', color: '#30D158' },
-  maintenance: { title: 'الصيانة', emoji: '🔧', color: '#FF9F0A' },
-  transport: { title: 'المواصلات', emoji: '🚗', color: '#BF5AF2' },
-  commitments: { title: 'الالتزامات', emoji: '🗓️', color: '#FF375F' },
+  home: { title: 'المنزل', icon: 'home', color: '#0A84FF' },
+  groceries: { title: 'البقالة', icon: 'cart', color: '#30D158' },
+  maintenance: { title: 'الصيانة', icon: 'wrench', color: '#FF9F0A' },
+  transport: { title: 'المواصلات', icon: 'car', color: '#BF5AF2' },
+  commitments: { title: 'الالتزامات', icon: 'calendar', color: '#FF375F' },
 };
 
 export const NEED_CATS = {
-  groceries: { title: 'بقالة وغذاء', emoji: '🧺', expense: 'groceries' },
-  household: { title: 'مستلزمات المنزل', emoji: '🛋️', expense: 'home' },
-  maintenance: { title: 'صيانة', emoji: '🛠️', expense: 'maintenance' },
-  personal: { title: 'شخصية', emoji: '🧴', expense: 'home' },
+  groceries: { title: 'بقالة وغذاء', icon: 'basket', color: '#30D158', expense: 'groceries' },
+  household: { title: 'مستلزمات المنزل', icon: 'sofa', color: '#0A84FF', expense: 'home' },
+  maintenance: { title: 'صيانة', icon: 'hammer', color: '#FF9F0A', expense: 'maintenance' },
+  personal: { title: 'شخصية', icon: 'user', color: '#BF5AF2', expense: 'home' },
+};
+
+// سياق المهمة (اختياري). المهام القديمة بلا حقل context تُعامل كـ null.
+export const CONTEXTS = {
+  office: { title: 'مكتب', icon: 'briefcase', color: '#5E5CE6' },
+  field: { title: 'ميداني', icon: 'map-pin', color: '#FF9F0A' },
+  home: { title: 'المنزل', icon: 'home', color: '#30D158' },
+  personal: { title: 'شخصي', icon: 'user', color: '#FF375F' },
 };
 
 export const CURRENCIES = [
@@ -38,7 +46,7 @@ export const CURRENCIES = [
   { code: 'AED', name: 'درهم إماراتي' },
 ];
 
-export const defaultSettings = () => ({ monthlyBudget: 0, baseCurrency: 'LYD', rates: {} });
+export const defaultSettings = () => ({ monthlyBudget: 0, baseCurrency: 'LYD', rates: {}, lastBackupAt: null });
 
 // ---------- صانعات ----------
 // التواريخ: dueDate / date نص YYYY-MM-DD محلي. reminderAt: ميلي ثانية.
@@ -54,6 +62,7 @@ export const newTask = (o = {}) => ({
   completedAt: null,
   reminderAt: null,
   firedFor: null, // آخر reminderAt أُطلق تذكيره (يمنع التكرار)
+  context: null,
   recurrence: 0,
   nextSpawned: false,
   sourceIdeaId: null,

@@ -1,7 +1,7 @@
 // الأوراق السفلية: الإضافة السريعة، تعديل (مهمة/فكرة/مصروف/حاجة)، تسجيل السعر، الرقم السري
-import { state, save, remove, find, toggleTask, rateFor } from './store.js';
-import { newTask, newIdea, newExpense, newNeed, PRIORITIES, RECURRENCE, IDEA_STATUS, EXPENSE_CATS, NEED_CATS, CURRENCIES } from './models.js';
-import { openSheet, closeSheet, toast, field, select, toggle, formWrap, section, bindConditional } from './ui.js';
+import { state, save, remove, find, toggleTask, rateFor, convertIdea } from './store.js';
+import { newTask, newIdea, newExpense, newNeed, CONTEXTS, PRIORITIES, RECURRENCE, IDEA_STATUS, EXPENSE_CATS, NEED_CATS, CURRENCIES } from './models.js';
+import { openSheet, closeSheet, toast, field, select, toggle, formWrap, section, bindConditional, icon } from './ui.js';
 import { esc, todayStr, parseAmount, msToLocalInput, localInputToMs } from './util.js';
 import { taskToICS } from './notify.js';
 import { saveFile } from './export.js';
@@ -29,6 +29,7 @@ function defaultReminder(due) {
 function taskFields(t) {
   return section(`
     ${field('الأولوية', select('priority', PRIORITIES.map((p) => [p.id, p.title]), t.priority ?? 1))}
+    ${field('السياق', select('context', [['', 'بدون'], ...Object.entries(CONTEXTS).map(([k, c]) => [k, c.title])], t.context || ''))}
     ${toggle('hasDue', 'تاريخ الاستحقاق', !!t.dueDate)}
     <div data-when="hasDue">${field('التاريخ', `<input type="date" name="dueDate" value="${t.dueDate || todayStr()}">`)}</div>
     ${field('التكرار', select('recurrence', RECURRENCE.map((l, i) => [i, l]), t.recurrence || 0))}
@@ -58,6 +59,7 @@ function readTaskFields(f) {
   const hasDue = f.hasDue.checked;
   return {
     priority: Number(f.priority.value),
+    context: f.context.value || null,
     dueDate: hasDue ? f.dueDate.value || todayStr() : null,
     recurrence: hasDue ? Number(f.recurrence.value) : 0,
     reminderAt: f.hasReminder.checked ? localInputToMs(f.reminderAt.value) : null,
@@ -153,7 +155,7 @@ export function openQuickAdd(initialKind = 'task') {
         const est = parseAmount(f.estimatedPrice.value);
         await save('need', newNeed({ title, category: f.category.value, urgency: Number(f.urgency.value), estimatedPrice: est > 0 ? est : null }));
       }
-      toast('تمت الإضافة ✓', 1800);
+      toast('تمت الإضافة', 1800);
       return true;
     },
   });
@@ -167,7 +169,7 @@ export function openEditTask(id) {
     ${section(textInput('title', t.title, 'العنوان') + textarea('notes', t.notes, 'ملاحظات'))}
     <div id="task-fields">${taskFields(t)}</div>
     ${section(toggle('isDone', 'منجزة', t.isDone))}
-    ${section(`<button type="button" class="btn" data-x="ics">📆 أضف إلى تقويم iPhone (تنبيه يعمل في الخلفية)</button>`)}
+    ${section(`<button type="button" class="btn" data-x="ics">${icon('calendar-plus')}أضف إلى تقويم iPhone (تنبيه يعمل في الخلفية)</button>`)}
     ${section(`<button type="button" class="btn danger" data-x="del">حذف المهمة</button>`)}
   `);
   openSheet({
@@ -212,10 +214,17 @@ export function openEditIdea(id) {
     body: formWrap(`
       ${section(textInput('title', i.title, 'العنوان') + textarea('notes', i.notes, 'ملاحظات'))}
       ${section(field('الحالة', select('status', entries(IDEA_STATUS), i.status)) + field('الوسوم', textInput('tags', i.tags.join('، '), 'مفصولة بفاصلة')))}
-      ${i.convertedAt ? '<p class="footnote ok">✓ تم تحويلها إلى مهمة</p>' : ''}
+      ${i.convertedAt ? `<p class="footnote ok ico-line">${icon('check-circle')}تم تحويلها إلى مهمة</p>` : section(`<button type="button" class="btn" data-x="to-today">${icon('corner-down-left')}حوّل إلى مهمة اليوم</button><button type="button" class="btn" data-x="to-list">${icon('list')}حوّل إلى مهمة في القائمة (بلا تاريخ)</button>`)}
       ${section(`<button type="button" class="btn danger" data-x="del">حذف الفكرة</button>`)}
     `),
     onMount(el) {
+      for (const [x, today] of [['to-today', true], ['to-list', false]]) {
+        el.querySelector(`[data-x=${x}]`)?.addEventListener('click', async () => {
+          await convertIdea(i.id, { today });
+          closeSheet();
+          toast(today ? 'تم التحويل إلى مهمة اليوم' : 'أُضيفت إلى قائمة المهام (بدون تاريخ)', 2200);
+        });
+      }
       el.querySelector('[data-x=del]').addEventListener('click', async () => {
         if (!confirm('حذف هذه الفكرة؟')) return;
         await remove('idea', i.id);
@@ -316,9 +325,11 @@ export function openLogPrice(id) {
   if (!n) return;
   const markBought = async () => {
     const cur = find('need', n.id);
-    cur.isBought = true;
-    cur.boughtAt = Date.now();
-    await save('need', cur);
+    if (!cur.isBought) {
+      cur.isBought = true;
+      cur.boughtAt = Date.now();
+      await save('need', cur);
+    }
   };
   openSheet({
     title: 'تسجيل السعر',
@@ -331,10 +342,10 @@ export function openLogPrice(id) {
           ${select('currency', currencyOptions(), state.settings.baseCurrency)}</div></div>` +
           field('التصنيف', select('category', entries(EXPENSE_CATS), NEED_CATS[n.category]?.expense || 'home'))
       )}
-      ${section(`<button type="button" class="btn" data-x="skip">تخطّي التسجيل — تحديد كمشتراة فقط</button>`)}
+      ${n.isBought ? '' : section(`<button type="button" class="btn" data-x="skip">تخطّي التسجيل — تحديد كمشتراة فقط</button>`)}
     `),
     onMount(el) {
-      el.querySelector('[data-x=skip]').addEventListener('click', async () => {
+      el.querySelector('[data-x=skip]')?.addEventListener('click', async () => {
         await markBought();
         closeSheet();
       });
@@ -347,7 +358,7 @@ export function openLogPrice(id) {
       const currency = f.currency.value;
       await save('expense', newExpense({ title: n.title, amount, currency, rateToBase: rateFor(currency), category: f.category.value, date: todayStr(), sourceNeedId: n.id }));
       await markBought();
-      toast('سُجّل كمصروف ✓', 1800);
+      toast('سُجّل كمصروف', 1800);
       return true;
     },
   });
@@ -369,7 +380,7 @@ export function openPinSetup(onDone) {
       if (!need(/^\d{4}$/.test(f.pin.value), 'الرقم السري 4 أرقام')) return false;
       if (!need(f.pin.value === f.pin2.value, 'الرقمان غير متطابقين')) return false;
       await lock.setPin(f.pin.value);
-      toast('تم تفعيل القفل ✓', 2000);
+      toast('تم تفعيل القفل', 2000);
       onDone?.();
       return true;
     },

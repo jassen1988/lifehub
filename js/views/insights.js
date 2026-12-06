@@ -1,7 +1,7 @@
 import { state, categoryTotals, lastMonths, expensesInMonth, sumBase, earliestExpenseMonth } from '../store.js';
 import { EXPENSE_CATS, CURRENCIES } from '../models.js';
-import { ui, icon } from '../ui.js';
-import { esc, todayStr, monthKey, addMonthsKey, fmtMonth, fmtMonthShort, money, num } from '../util.js';
+import { ui, icon, iconBox } from '../ui.js';
+import { LOCALE, esc, todayStr, monthKey, addMonthsKey, fmtMonth, fmtMonthShort, money, num } from '../util.js';
 import * as lock from '../lock.js';
 import * as notify from '../notify.js';
 import { empty } from './common.js';
@@ -55,14 +55,14 @@ function monthSection() {
   }
   if (prevTotal > 0) {
     const ch = ((total - prevTotal) / prevTotal) * 100;
-    extra += `<div class="between row-s"><span>مقارنة بالشهر السابق</span><b style="color:${ch > 0 ? 'var(--red)' : ch < 0 ? 'var(--green)' : 'inherit'}">${ch >= 0 ? '↗' : '↙'} ${num(Math.abs(ch))}٪</b></div>`;
+    extra += `<div class="between row-s"><span>مقارنة بالشهر السابق</span><b style="color:${ch > 0 ? 'var(--red)' : ch < 0 ? 'var(--green)' : 'inherit'}"><span class="ico-line">${icon(ch >= 0 ? 'arrow-up-right' : 'arrow-down-right')}${num(Math.abs(ch))}٪</span></b></div>`;
   }
 
   const items = categoryTotals(key);
   const legend = items
     .map((it) => {
       const c = EXPENSE_CATS[it.category] || {};
-      return `<div class="between row-s"><span style="color:${c.color}">${c.emoji} ${c.title}</span>
+      return `<div class="between row-s"><span class="ico-line">${iconBox(c.icon || 'tag', c.color, 'xs')}${c.title}</span>
         <span>${money(it.total, base)} <small class="muted">${num((it.total / total) * 100)}٪</small></span></div>`;
     })
     .join('');
@@ -81,7 +81,7 @@ function monthSection() {
   </div>
 
   <h3 class="section-title">توزيع المصروفات حسب التصنيف</h3>
-  <div class="card">${items.length ? `${donut(items, total)}${legend}` : empty('📊', 'لا بيانات كافية بعد')}</div>`;
+  <div class="card">${items.length ? `${donut(items, total)}${legend}` : empty('pie', 'لا بيانات كافية بعد', '', 'var(--blue)')}</div>`;
 }
 
 function settingsSection() {
@@ -126,10 +126,10 @@ function securitySection() {
 
 function notifySection() {
   const p = notify.permission();
-  const label = { granted: 'مفعّلة ✓', denied: 'مرفوضة (فعّلها من إعدادات iOS ▸ LifeHub)', default: 'غير مفعّلة', unsupported: 'غير متاحة' }[p];
+  const label = { granted: 'مفعّلة', denied: 'مرفوضة (فعّلها من إعدادات iOS ثم LifeHub)', default: 'غير مفعّلة', unsupported: 'غير متاحة' }[p];
   const hint = notify.isStandalone()
     ? ''
-    : '<p class="footnote warn">الإشعارات تعمل فقط بعد تثبيت التطبيق على الشاشة الرئيسية (مشاركة ▸ إضافة إلى الشاشة الرئيسية) وفتحه من هناك.</p>';
+    : '<p class="footnote warn">الإشعارات تعمل فقط بعد تثبيت التطبيق على الشاشة الرئيسية (مشاركة ثم إضافة إلى الشاشة الرئيسية) وفتحه من هناك.</p>';
   return `
   <h3 class="section-title">التنبيهات</h3>
   <div class="group">
@@ -137,20 +137,37 @@ function notifySection() {
     ${p === 'default' ? '<button class="btn" data-act="enable-notif">تفعيل الإشعارات</button>' : ''}
   </div>
   ${hint}
-  <p class="footnote">يعرض iOS إشعارات التذكير أثناء فتح التطبيق. لتنبيه مضمون والتطبيق مغلق، افتح أي مهمة ▸ «أضف إلى تقويم iPhone».</p>`;
+  <p class="footnote">يعرض iOS إشعارات التذكير أثناء فتح التطبيق. لتنبيه مضمون والتطبيق مغلق، افتح أي مهمة ثم «أضف إلى تقويم iPhone».</p>`;
 }
 
 function backupSection() {
+  const last = state.settings.lastBackupAt;
+  const stale = !last || Date.now() - last > 14 * 86400000;
+  const total = state.tasks.length + state.ideas.length + state.expenses.length + state.needs.length;
+  const when = last ? new Date(last).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }) : 'لم تؤخذ نسخة بعد';
+  const counts = [
+    ['المهام', state.tasks.length],
+    ['الأفكار', state.ideas.length],
+    ['المصروفات', state.expenses.length],
+    ['الاحتياجات', state.needs.length],
+  ]
+    .map(([l, n]) => `<div><b>${num(n)}</b><small>${l}</small></div>`)
+    .join('');
   return `
   <h3 class="section-title">النسخ الاحتياطي</h3>
-  <div class="group">
-    <button class="btn" data-act="export-json">⬆︎ تصدير نسخة كاملة (JSON)</button>
-    <button class="btn" data-act="export-csv">⬆︎ تصدير المصروفات (CSV)</button>
-    <label class="btn file">⬇︎ استيراد نسخة (JSON)<input type="file" accept="application/json,.json" data-change="import" hidden></label>
+  <div class="card backup">
+    <div class="between"><div class="hrow">${iconBox('shield', stale && total ? 'var(--orange)' : 'var(--green)', 'sm')}<b>آخر نسخة احتياطية</b></div><span class="${stale && total ? 'red' : 'muted'}">${when}</span></div>
+    <div class="counts">${counts}</div>
+    ${stale && total ? '<p class="footnote warn">يُنصح بأخذ نسخة جديدة الآن — بياناتك على هذا الجهاز فقط.</p>' : ''}
   </div>
-  <p class="footnote">بياناتك محفوظة على هذا الجهاز فقط. خذ نسخة دورية: مسح بيانات Safari أو حذف التطبيق يمسحها.</p>
-  <div class="group"><button class="btn danger" data-act="wipe">حذف كل البيانات</button></div>
-  <p class="footnote center">التخزين الدائم: ${ui.persisted ? 'مفعّل ✓' : 'غير مضمون'} · LifeHub PWA 1.0</p>`;
+  <div class="group">
+    <button class="btn" data-act="export-json">${icon('upload')}تصدير نسخة كاملة (JSON)</button>
+    <label class="btn file">${icon('download')}استيراد واستعادة نسخة (JSON)<input type="file" accept="application/json,.json" data-change="import" hidden></label>
+    <button class="btn" data-act="export-csv">${icon('table')}تصدير المصروفات (CSV)</button>
+  </div>
+  <p class="footnote">يشمل التصدير المهام والأفكار والمصروفات والاحتياجات والإعدادات. عند الاستيراد ترى ملخصًا بمحتوى الملف قبل التأكيد. مسح بيانات Safari أو حذف التطبيق يمسح بياناتك، فاحتفظ بنسخة في «الملفات» أو iCloud Drive.</p>
+  <div class="group"><button class="btn danger" data-act="wipe">${icon('trash')}حذف كل البيانات</button></div>
+  <p class="footnote center">التخزين الدائم: ${ui.persisted ? 'مفعّل' : 'غير مضمون'} · LifeHub PWA 1.1</p>`;
 }
 
 export function renderInsights() {
