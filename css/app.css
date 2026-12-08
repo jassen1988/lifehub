@@ -1,11 +1,17 @@
 /* LifeHub — أسلوب iOS (HIG)، عربي RTL، فاتح/داكن */
+/* الخط محلي بالكامل: ضع الملفات في مجلد fonts/ بجانب index.html (انظر fonts/README.md).
+   غيابها لا يكسر شيئًا: يُستعمل خط النظام تلقائيًا. */
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/IBMPlexSansArabic-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-style: normal; font-display: swap; src: url("../fonts/IBMPlexSansArabic-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 700; font-style: normal; font-display: swap; src: url("../fonts/IBMPlexSansArabic-Bold.woff2") format("woff2"); }
+
 :root {
   --bg: #f1f4f9;
   --card: #ffffff;
   --card-bg: linear-gradient(160deg, #ffffff, #f4f7fc);
   --fill: #e8ecf3;
   --text: #0b1220;
-  --sub: #5f6b7e;
+  --sub: #4f5b6e;
   --sep: rgba(15, 23, 42, 0.1);
   --bd: rgba(15, 23, 42, 0.08);
   --blue: #0a6cff;
@@ -16,6 +22,11 @@
   --shadow: 0 2px 12px rgba(15, 23, 42, 0.07);
   --glass: rgba(246, 248, 252, 0.72);
   --tab-h: 60px;
+  --r: 18px; /* زاوية البطاقات والقوائم */
+  --pad: 16px; /* حشوة البطاقات */
+  --gap: 12px;
+  /* مساحة أسفل المحتوى: شريط التبويب + زر (+) العائم + هامش */
+  --bottom-clear: calc(var(--tab-h) + var(--sab) + 12px + 24px + 58px + 28px);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   color-scheme: light dark;
@@ -27,7 +38,7 @@
     --card-bg: linear-gradient(160deg, #1d2536, #131925);
     --fill: #232c3f;
     --text: #f2f5fb;
-    --sub: #9aa6ba;
+    --sub: #a7b2c5;
     --sep: rgba(255, 255, 255, 0.09);
     --bd: rgba(255, 255, 255, 0.08);
     --blue: #3d8bff;
@@ -71,7 +82,7 @@ small { font-size: 13px; }
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: calc(var(--sat) + 10px) 16px calc(var(--tab-h) + var(--sab) + 110px);
+  padding: calc(var(--sat) + 10px) 16px var(--bottom-clear);
 }
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 20;
@@ -101,7 +112,8 @@ body.locked #fab, body.sheet-open #fab { display: none; }
 
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 14px; min-height: 44px; }
 .page-head h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.3px; }
-.section-title { font-size: 13px; font-weight: 600; color: var(--sub); margin: 22px 8px 8px; }
+.section-title { font-size: 13px; font-weight: 700; color: var(--sub); margin: 24px 6px 8px; }
+.section-title small { font-weight: 500; margin-inline-start: 4px; opacity: 0.8; }
 .footnote { font-size: 13px; color: var(--sub); margin: 8px 10px 0; line-height: 1.5; }
 .footnote.warn { color: var(--orange); }
 .pill-btn, .back { display: inline-flex; align-items: center; gap: 6px; color: var(--blue); font-weight: 600; }
@@ -132,8 +144,8 @@ body.locked #fab, body.sheet-open #fab { display: none; }
 .install .ic { display: inline; width: 16px; height: 16px; vertical-align: -3px; }
 
 /* ---------- البطاقات والقوائم ---------- */
-.card { background: var(--card-bg); border: 1px solid var(--bd); border-radius: 18px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 4px; }
-.list, .group { background: var(--card-bg); border: 1px solid var(--bd); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.card { background: var(--card-bg); border: 1px solid var(--bd); border-radius: var(--r); padding: var(--pad); box-shadow: var(--shadow); margin-bottom: var(--gap); }
+.list, .group { background: var(--card-bg); border: 1px solid var(--bd); border-radius: var(--r); overflow: hidden; box-shadow: var(--shadow); margin-bottom: var(--gap); }
 .group { margin-top: 0; }
 .group + .group, .group + .footnote + .group { margin-top: 14px; }
 .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 54px; border-bottom: 0.5px solid var(--sep); }
@@ -301,3 +313,100 @@ textarea { font-size: 16px; border-top: 0.5px solid var(--sep); }
 .pill:active, .pill-btn:active, .chip:active, .btn-s:active, .icon-btn:active, .check:active, .seg button:active { transform: scale(0.93); }
 .seg { border: 1px solid var(--bd); }
 .seg button { transition: transform 0.12s, background 0.15s; }
+
+/* ====================== v1.0.4 ====================== */
+.group + .group, .group + .footnote + .group { margin-top: var(--gap); }
+.footnote { margin: 8px 8px 0; }
+.card:last-child, .list:last-child, .group:last-child { margin-bottom: 0; }
+
+/* تفاصيل قابلة للطي */
+.more { margin-bottom: var(--gap); }
+.more > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 14px; cursor: pointer; color: var(--blue); font-weight: 600; background: color-mix(in srgb, var(--blue) 10%, transparent); transition: transform 0.12s; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:active { transform: scale(0.985); }
+.more > summary small { margin-inline-start: auto; font-weight: 400; }
+.more > summary .ic { width: 18px; height: 18px; transition: transform 0.2s; }
+.more[open] > summary .ic { transform: rotate(180deg); }
+.more[open] > summary { margin-bottom: var(--gap); }
+.more .group { margin-bottom: var(--gap); }
+
+/* منتقيات الشرائح */
+.catpick { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px; }
+.catpick .chip { --c: var(--blue); display: inline-flex; align-items: center; box-shadow: none; }
+.catpick .chip .ic { color: var(--c); margin-inline-end: 6px; }
+.catpick .chip.on { background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); font-weight: 700; }
+.pickrow { padding: 12px 14px; }
+.pickrow > small { display: block; margin-bottom: 6px; }
+.qd { display: flex; gap: 8px; padding: 12px 14px; }
+.qd .chip { box-shadow: none; flex: 1; text-align: center; }
+.field.col { flex-direction: column; align-items: flex-start; }
+
+/* التثبيت */
+.pin-btn { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--gray); transition: transform 0.12s, background 0.15s; }
+.pin-btn .ic { width: 18px; height: 18px; }
+.pin-btn.on { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+.pin-btn.on .ic { fill: currentColor; }
+.pin-btn:active { transform: scale(0.88); }
+.pin-mark { display: inline-flex; vertical-align: -2px; margin-inline-end: 6px; color: var(--red); }
+.pin-mark .ic { width: 14px; height: 14px; fill: currentColor; }
+.row.pinned, .card.pinned { background-image: linear-gradient(90deg, color-mix(in srgb, var(--red) 8%, transparent), transparent 55%); }
+.card.pinned { border-color: color-mix(in srgb, var(--red) 28%, var(--bd)); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 2px; }
+.meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.meta .ic { width: 13px; height: 13px; }
+
+/* شرائح التصفية */
+.chips.tabs { margin-bottom: 4px; }
+.chip small { margin-inline-start: 6px; opacity: 0.7; font-size: 12px; }
+.chip.on small { opacity: 0.9; }
+
+/* بطاقة الفكرة والخطوات */
+.idea .top { align-items: center; }
+.idea .tags { align-items: center; }
+.stepbar { margin-top: 12px; }
+.stepbar .progress { height: 8px; margin: 6px 0 4px; }
+.steps { display: grid; gap: 2px; margin-top: 6px; }
+.step { display: flex; align-items: center; gap: 10px; text-align: start; padding: 7px 2px; font-size: 15px; transition: transform 0.12s; }
+.step:active { transform: scale(0.98); }
+.step .box, .box-btn { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--gray); display: grid; place-items: center; color: #fff; }
+.step .box .ic, .box-btn .ic { width: 14px; height: 14px; stroke-width: 3; }
+.step.on .box, .step-ed.on .box-btn { background: var(--green); border-color: var(--green); }
+.step.on span:last-child, .step-ed.on .grow { text-decoration: line-through; color: var(--sub); }
+.steps-ed { padding: 0 14px 12px; }
+.step-ed { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 0.5px solid var(--sep); }
+.step-ed .icon-btn { width: 32px; height: 32px; color: var(--red); }
+.step-ed .icon-btn .ic { width: 16px; height: 16px; }
+.step-add { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.step-add input { flex: 1; min-width: 0; background: var(--fill); border: 0; outline: 0; border-radius: 12px; padding: 10px 12px; font-size: 16px; }
+
+/* المالية */
+.compare { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 10px; margin-top: 4px; border-top: 0.5px solid var(--sep); }
+.compare .ic { width: 16px; height: 16px; }
+.card.mini .between { padding-bottom: 6px; }
+.big { font-size: 20px; }
+.cat-badge .ic { width: 12px; height: 12px; }
+.cat-list { display: grid; gap: 4px; }
+.cat-row { --c: var(--blue); display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; width: 100%; padding: 10px 8px; border-radius: 12px; text-align: start; transition: background 0.15s, transform 0.12s; }
+.cat-row:active { transform: scale(0.985); }
+.cat-row.on { background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
+.cat-row .mbar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.cat-row .mbar i { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+.seg.wide button { font-size: 14px; }
+
+/* تنبيه النسخ الاحتياطي */
+.card.nudge { border-color: color-mix(in srgb, var(--orange) 40%, var(--bd)); background-image: linear-gradient(160deg, color-mix(in srgb, var(--orange) 10%, var(--card)), var(--card)); }
+.card.nudge .btns { display: flex; gap: 8px; margin-top: 12px; }
+.card.nudge b { display: block; }
+
+/* شريط التراجع */
+#toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding-inline: 18px; }
+.toast-act { display: inline-flex; align-items: center; gap: 6px; color: #7fd4ff; font-weight: 700; padding: 4px 6px; transition: transform 0.12s; }
+.toast-act .ic { width: 16px; height: 16px; }
+.toast-act:active { transform: scale(0.92); }
+
+/* الدخل */
+.inc-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; text-align: center; }
+.inc-sum b { display: block; font-size: 15px; font-weight: 700; margin-top: 2px; }
+.inc-sum small { font-size: 12px; }
+.pos { color: var(--green); }
+.counts { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }

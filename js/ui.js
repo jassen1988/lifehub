@@ -5,10 +5,12 @@ export const ui = {
   tab: 'today',
   screen: null, // 'upcoming'
   financeSeg: 'expenses',
+  taskFilter: 'all', // all | task | idea | event | project | goal
   ideaStatus: null,
   ideaTag: null,
-  taskContext: null, // فلتر سياق المهام (null = الكل)
-  insightsMonth: monthKey(todayStr()),
+  reportMonth: monthKey(todayStr()), // شهر التقارير في المالية
+  incomeSource: null, // تصفية سجل الدخل حسب المصدر
+  reportCat: null, // تصفية سجل الشهر حسب التصنيف
 };
 
 const ICONS = {
@@ -59,6 +61,13 @@ const ICONS = {
   sparkles: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   'credit-card': '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6 15h4"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+  pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  'chev-d': '<path d="M5 9l7 7 7-7"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
 };
 
@@ -71,14 +80,30 @@ export const icon = (name, cls = '') =>
 
 // ---------- Toast ----------
 let toastTimer = null;
-export function toast(msg, ms = 3200) {
+export function toast(msg, ms = 3200, action = null) {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
+  el.classList.toggle('has-action', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-act';
+    b.innerHTML = `${icon('undo')}${esc(action.label)}`;
+    b.addEventListener('click', async () => {
+      el.classList.remove('show');
+      clearTimeout(toastTimer);
+      await action.fn();
+    });
+    el.append(b);
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
+
+/** شريط تراجع سريع (٦ ثوانٍ) يستعيد الحالة السابقة */
+export const undoToast = (msg, fn) => toast(msg, 6000, { label: 'تراجع', fn });
 
 // ---------- الأوراق السفلية ----------
 let current = null;
@@ -168,6 +193,27 @@ export const select = (name, options, value) =>
   `<select name="${name}">${options
     .map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(l)}</option>`)
     .join('')}</select>`;
+
+/** منتقي بالشرائح: يخزّن القيمة في input مخفي باسم name. entries: [key,label,icon?,color?] */
+export const picker = (name, entries, value) =>
+  `<div class="catpick"><input type="hidden" name="${name}" value="${esc(value ?? '')}">${entries
+    .map(
+      ([k, l, ic, col]) =>
+        `<button type="button" class="chip ${String(k) === String(value) ? 'on' : ''}" data-v="${esc(k)}"${col ? ` style="--c:${col}"` : ''}>${ic ? icon(ic) : ''}${esc(l)}</button>`
+    )
+    .join('')}</div>`;
+
+// تفويض واحد لكل المنتقيات داخل الأوراق
+if (typeof document !== 'undefined')
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.catpick button');
+    if (!b) return;
+    const w = b.closest('.catpick');
+    const input = w.querySelector('input[type=hidden]');
+    input.value = b.dataset.v;
+    w.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 
 export const toggle = (name, label, checked) =>
   `<label class="field toggle"><span>${label}</span><input type="checkbox" class="switch" name="${name}"${checked ? ' checked' : ''}></label>`;

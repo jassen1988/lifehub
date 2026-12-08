@@ -1,7 +1,7 @@
 // النسخ الاحتياطي: تصدير JSON/CSV واستيراد JSON
 import { snapshot, state, importData, markBackupDone } from './store.js';
 import { todayStr } from './util.js';
-import { EXPENSE_CATS } from './models.js';
+import { EXPENSE_CATS, incomeSource } from './models.js';
 
 /** يحفظ ملفًا: ورقة المشاركة في iOS (حفظ في "الملفات") وإلا تنزيل مباشر */
 export async function saveFile(name, mime, text) {
@@ -53,6 +53,17 @@ export function expensesCSV() {
 
 export const exportCSV = () => saveFile(`lifehub-expenses-${todayStr()}.csv`, 'text/csv;charset=utf-8', expensesCSV());
 
+/** يطبّع سجلات الدخل: LYD فقط، مصدر صالح، مبلغ رقمي (النسخ القديمة بلا income تعطي قائمة فارغة) */
+const cleanIncome = (list) =>
+  list.map((x) => ({
+    ...x,
+    source: incomeSource(x.source),
+    amount: Number(x.amount) > 0 ? Number(x.amount) : 0,
+    currencyCode: 'LYD',
+    date: typeof x.date === 'string' ? x.date : null,
+    note: typeof x.note === 'string' ? x.note : '',
+  }));
+
 /** يتحقق من بنية ملف النسخة الاحتياطية ويرجع كائنًا نظيفًا أو يرمي خطأ */
 export function validateBackup(data) {
   if (!data || typeof data !== 'object' || data.app !== 'LifeHub') throw new Error('الملف ليس نسخة احتياطية من LifeHub.');
@@ -62,7 +73,7 @@ export function validateBackup(data) {
     if (list.some((x) => !x || typeof x.id !== 'string')) throw new Error(`عناصر بلا معرّف في: ${k}`);
     return list;
   };
-  return { settings: data.settings, tasks: arr('tasks'), ideas: arr('ideas'), expenses: arr('expenses'), needs: arr('needs') };
+  return { settings: data.settings, tasks: arr('tasks'), ideas: arr('ideas'), expenses: arr('expenses'), needs: arr('needs'), income: cleanIncome(arr('income')) };
 }
 
 /** يقرأ الملف ويتحقق منه دون تغيير أي بيانات */
@@ -77,12 +88,12 @@ export async function parseBackupFile(file) {
 }
 
 export const summarize = (d) =>
-  `المهام: ${d.tasks.length} • الأفكار: ${d.ideas.length} • المصروفات: ${d.expenses.length} • الاحتياجات: ${d.needs.length}`;
+  `المهام: ${d.tasks.length} • الأفكار: ${d.ideas.length} • المصروفات: ${d.expenses.length} • الدخل: ${d.income.length} • الاحتياجات: ${d.needs.length}`;
 
 /** يستورد بيانات سبق التحقق منها. mode: 'merge' | 'replace' */
 export async function importParsed(data, mode) {
   await importData(data, mode);
-  return data.tasks.length + data.ideas.length + data.expenses.length + data.needs.length;
+  return data.tasks.length + data.ideas.length + data.expenses.length + data.income.length + data.needs.length;
 }
 
 /** يقرأ ملف JSON ويستورده. mode: 'merge' | 'replace' */

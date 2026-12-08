@@ -1,20 +1,21 @@
 // نقطة الدخول: الإقلاع، العرض، الأحداث، القفل، تسجيل Service Worker
 import * as store from './store.js';
-import { state, subscribe, toggleTask, convertIdea, moveTaskToToday, moveToToday, find, save, wipeAll, saveSettings } from './store.js';
-import { ui, icon, iconBox, toast } from './ui.js';
+import { state, subscribe, toggleTask, togglePin, toggleStep, convertIdea, moveTaskToToday, moveToToday, find, save, remove, wipeAll, saveSettings, snoozeBackupNudge } from './store.js';
+import { ui, icon, iconBox, toast, undoToast } from './ui.js';
 import { parseAmount, addMonthsKey, monthKey, todayStr } from './util.js';
 import { renderToday } from './views/today.js';
-import { renderIdeas } from './views/ideas.js';
+import { renderTasks } from './views/tasks.js';
 import { renderFinance } from './views/finance.js';
 import { renderInsights } from './views/insights.js';
-import { openQuickAdd, openEditTask, openEditIdea, openEditExpense, openEditNeed, openLogPrice, openPinSetup, openPinVerify } from './sheets.js';
+import { openQuickAdd, openEditTask, openEditIdea, openEditExpense, openEditIncome, openEditNeed, openLogPrice, openPinSetup, openPinVerify } from './sheets.js';
 import * as lock from './lock.js';
 import * as notify from './notify.js';
 import { exportJSON, exportCSV, parseBackupFile, importParsed, summarize } from './export.js';
 
 const $ = (s) => document.querySelector(s);
-const VIEWS = { today: renderToday, ideas: renderIdeas, finance: renderFinance, insights: renderInsights };
-const DEFAULT_KIND = { today: 'task', ideas: 'idea', finance: 'expense', insights: 'task' };
+// today = «الرئيسية»، tasks = «المهام» (مهام + أفكار + أحداث + مشاريع)، insights = «البيانات»
+const VIEWS = { today: renderToday, tasks: renderTasks, finance: renderFinance, insights: renderInsights };
+const DEFAULT_KIND = { today: 'task', tasks: 'task', finance: 'expense', insights: 'task' };
 const LOCK_AFTER_MS = 15000;
 
 // ---------- العرض ----------
@@ -50,8 +51,29 @@ function switchTab(tab) {
 // ---------- الإجراءات (النقر) ----------
 const A = {
   tab: (el) => switchTab(el.dataset.tab),
-  fab: () => openQuickAdd(ui.tab === 'finance' && ui.financeSeg === 'needs' ? 'need' : DEFAULT_KIND[ui.tab]),
-  'toggle-task': (el) => toggleTask(el.dataset.id),
+  fab: () => {
+    if (ui.tab === 'finance') return openQuickAdd({ needs: 'need', income: 'income' }[ui.financeSeg] || 'expense');
+    if (ui.tab === 'tasks' && !['all', 'task'].includes(ui.taskFilter)) return openQuickAdd('idea', { ideaKind: ui.taskFilter });
+    openQuickAdd(DEFAULT_KIND[ui.tab]);
+  },
+  'toggle-task': async (el) => {
+    const before = find('task', el.dataset.id);
+    if (!before) return;
+    const snap = { ...before };
+    const wasDone = before.isDone;
+    const spawned = await toggleTask(snap.id);
+    undoToast(wasDone ? 'أُعيدت المهمة للمفتوحة' : 'أُنجزت المهمة', async () => {
+      if (spawned) await remove('task', spawned.id); // أزل النسخة المتكررة المنشأة
+      await save('task', snap);
+    });
+  },
+  'toggle-pin': async (el) => {
+    await togglePin(el.dataset.kind, el.dataset.id);
+  },
+  'toggle-step': (el) => toggleStep(el.dataset.id, el.dataset.step),
+  'task-filter': (el) => ((ui.taskFilter = el.dataset.v), (ui.ideaStatus = null), (ui.ideaTag = null), paint()),
+  'report-cat': (el) => ((ui.reportCat = el.dataset.v && ui.reportCat !== el.dataset.v ? el.dataset.v : null), paint()),
+  'snooze-backup': () => (snoozeBackupNudge(3), paint(), toast('سنذكّرك بعد ٣ أيام')),
   'edit-task': (el) => openEditTask(el.dataset.id),
   'to-today': (el) => moveTaskToToday(el.dataset.id),
   'open-upcoming': () => ((ui.screen = 'upcoming'), paint()),
@@ -63,13 +85,12 @@ const A = {
     await convertIdea(el.dataset.id, { today });
     toast(today ? 'تم التحويل إلى مهمة اليوم' : 'أُضيفت إلى قائمة المهام (بدون تاريخ)', 2200);
   },
-  'task-ctx': (el) => ((ui.taskContext = el.dataset.v || null), paint()),
   'move-overdue': async () => {
-    const n = await moveToToday('overdue', ui.taskContext);
+    const n = await moveToToday('overdue');
     toast(n ? `نُقلت ${n} مهام إلى اليوم` : 'لا مهام متأخرة');
   },
   'move-undated': async () => {
-    const n = await moveToToday('undated', ui.taskContext);
+    const n = await moveToToday('undated');
     toast(n ? `نُقلت ${n} مهام إلى اليوم` : 'لا مهام بلا تاريخ');
   },
   'need-to-expense': (el) => openLogPrice(el.dataset.id),
@@ -77,6 +98,8 @@ const A = {
   'idea-tag': (el) => ((ui.ideaTag = ui.ideaTag === el.dataset.v ? null : el.dataset.v), paint()),
   'fin-seg': (el) => ((ui.financeSeg = el.dataset.v), paint()),
   'edit-expense': (el) => openEditExpense(el.dataset.id),
+  'edit-income': (el) => openEditIncome(el.dataset.id),
+  'income-source': (el) => ((ui.incomeSource = el.dataset.v && ui.incomeSource !== el.dataset.v ? el.dataset.v : null), paint()),
   'edit-need': (el) => openEditNeed(el.dataset.id),
   'toggle-need': async (el) => {
     const n = find('need', el.dataset.id);
@@ -89,13 +112,13 @@ const A = {
       openLogPrice(n.id); // لا تتغير الحالة قبل تأكيد السعر
     }
   },
-  'month-prev': () => ((ui.insightsMonth = addMonthsKey(ui.insightsMonth, -1)), paint()),
+  'month-prev': () => ((ui.reportMonth = addMonthsKey(ui.reportMonth, -1)), paint()),
   'month-next': () => {
-    const next = addMonthsKey(ui.insightsMonth, 1);
-    if (next <= monthKey(todayStr())) ui.insightsMonth = next;
+    const next = addMonthsKey(ui.reportMonth, 1);
+    if (next <= monthKey(todayStr())) ui.reportMonth = next;
     paint();
   },
-  'month-now': () => ((ui.insightsMonth = monthKey(todayStr())), paint()),
+  'month-now': () => ((ui.reportMonth = monthKey(todayStr())), paint()),
   'enable-notif': async () => {
     await notify.requestPermission();
     paint();

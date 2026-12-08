@@ -15,19 +15,47 @@ export const IDEA_STATUS = {
   ready: { title: 'جاهزة', color: 'var(--green)' },
 };
 
-export const EXPENSE_CATS = {
-  home: { title: 'المنزل', icon: 'home', color: '#0A84FF' },
-  groceries: { title: 'البقالة', icon: 'cart', color: '#30D158' },
-  maintenance: { title: 'الصيانة', icon: 'wrench', color: '#FF9F0A' },
-  transport: { title: 'المواصلات', icon: 'car', color: '#BF5AF2' },
-  commitments: { title: 'الالتزامات', icon: 'calendar', color: '#FF375F' },
+// أنواع الأفكار. السجلات القديمة بلا kind تُعامل كـ «فكرة».
+export const IDEA_KINDS = {
+  idea: { title: 'فكرة', icon: 'bulb', color: '#FF9F0A' },
+  event: { title: 'حدث', icon: 'calendar', color: '#FF375F' },
+  project: { title: 'مشروع', icon: 'folder', color: '#5E5CE6' },
+  goal: { title: 'هدف', icon: 'target', color: '#30D158' },
+};
+export const ideaKind = (i) => (IDEA_KINDS[i?.kind] ? i.kind : 'idea');
+export const hasSteps = (kind) => kind === 'project' || kind === 'goal';
+/** الاسم الظاهر: التعبير المخصّص إن وُجد وإلا اسم النوع */
+export const ideaLabel = (i) => (i.label && i.label.trim()) || IDEA_KINDS[ideaKind(i)].title;
+export const stepProgress = (i) => {
+  const steps = Array.isArray(i.steps) ? i.steps : [];
+  const done = steps.filter((s) => s.done).length;
+  return { done, total: steps.length, pct: steps.length ? Math.round((done / steps.length) * 100) : 0 };
 };
 
+// تصنيفات المصروف. legacy = مفاتيح قديمة تبقى معروضة للسجلات الموجودة ولا تُعرض للإضافة الجديدة.
+export const EXPENSE_CATS = {
+  home: { title: 'المنزل والاحتياجات', icon: 'home', color: '#0A84FF' },
+  food: { title: 'الطعام', icon: 'basket', color: '#30D158' },
+  transport: { title: 'المواصلات والسيارة', icon: 'car', color: '#BF5AF2' },
+  work: { title: 'العمل', icon: 'briefcase', color: '#5E5CE6' },
+  health: { title: 'الصحة', icon: 'heart', color: '#FF375F' },
+  other: { title: 'أخرى', icon: 'tag', color: '#8E8E93' },
+  groceries: { title: 'البقالة', icon: 'cart', color: '#34C759', legacy: true },
+  maintenance: { title: 'الصيانة', icon: 'wrench', color: '#FF9F0A', legacy: true },
+  commitments: { title: 'الالتزامات', icon: 'calendar', color: '#FF6482', legacy: true },
+};
+export const expenseCat = (k) => EXPENSE_CATS[k] || EXPENSE_CATS.other;
+/** خيارات الاختيار: الحالية فقط + القديمة إن كانت قيمة السجل نفسه */
+export const expenseCatEntries = (current) =>
+  Object.entries(EXPENSE_CATS)
+    .filter(([k, c]) => !c.legacy || k === current)
+    .map(([k, c]) => [k, c.title]);
+
 export const NEED_CATS = {
-  groceries: { title: 'بقالة وغذاء', icon: 'basket', color: '#30D158', expense: 'groceries' },
+  groceries: { title: 'بقالة وغذاء', icon: 'basket', color: '#30D158', expense: 'food' },
   household: { title: 'مستلزمات المنزل', icon: 'sofa', color: '#0A84FF', expense: 'home' },
-  maintenance: { title: 'صيانة', icon: 'hammer', color: '#FF9F0A', expense: 'maintenance' },
-  personal: { title: 'شخصية', icon: 'user', color: '#BF5AF2', expense: 'home' },
+  maintenance: { title: 'صيانة', icon: 'hammer', color: '#FF9F0A', expense: 'home' },
+  personal: { title: 'شخصية', icon: 'user', color: '#BF5AF2', expense: 'other' },
 };
 
 // سياق المهمة (اختياري). المهام القديمة بلا حقل context تُعامل كـ null.
@@ -63,6 +91,7 @@ export const newTask = (o = {}) => ({
   reminderAt: null,
   firedFor: null, // آخر reminderAt أُطلق تذكيره (يمنع التكرار)
   context: null,
+  pinned: false,
   recurrence: 0,
   nextSpawned: false,
   sourceIdeaId: null,
@@ -75,10 +104,35 @@ export const newIdea = (o = {}) => ({
   notes: '',
   status: 'raw',
   tags: [],
+  kind: 'idea', // idea | event | project | goal
+  label: '', // تعبير مخصّص أدق يصف العنصر (اختياري)
+  date: null, // تاريخ الحدث/الموعد (اختياري)
+  pinned: false,
+  steps: [], // [{id,title,done}] للمشروع/الهدف
   createdAt: Date.now(),
   convertedAt: null,
   ...o,
 });
+
+// الدخل: بالدينار الليبي (LYD / د.ل.) فقط، بلا تعدد عملات. التكرار مؤجَّل لتحديث لاحق.
+export const INCOME_SOURCES = {
+  'راتب': { icon: 'wallet', color: '#0A84FF' },
+  'عمل حر': { icon: 'briefcase', color: '#FF9F0A' },
+  'هدية': { icon: 'sparkles', color: '#FF375F' },
+  'أخرى': { icon: 'tag', color: '#8E8E93' },
+};
+export const incomeSource = (s) => (INCOME_SOURCES[s] ? s : 'أخرى');
+export const newIncome = (o = {}) => ({
+  id: uid(),
+  source: 'راتب',
+  amount: 0,
+  currencyCode: 'LYD',
+  date: null,
+  note: '',
+  ...o,
+});
+
+export const newStep = (title) => ({ id: uid(), title, done: false });
 
 export const newExpense = (o = {}) => ({
   id: uid(),
@@ -86,7 +140,7 @@ export const newExpense = (o = {}) => ({
   amount: 0,
   currency: 'LYD',
   rateToBase: 1, // لقطة سعر الصرف وقت التسجيل
-  category: 'home',
+  category: 'other',
   date: null,
   note: '',
   sourceNeedId: null,
