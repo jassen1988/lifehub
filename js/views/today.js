@@ -1,11 +1,11 @@
 // تبويب «الرئيسية»: ملخص المهام + حلقة التقدم + المثبّتة + مهام اليوم + أهم الاحتياجات
-import { state, todayTasks, remainingToday, urgentNeeds, upcomingGroups, undatedTasks, overdueTasks, pinnedItems, isPinnedOpen, backupStatus } from '../store.js';
+import { state, todayTasks, remainingToday, urgentNeeds, upcomingGroups, undatedTasks, overdueTasks, pinnedItems, isPinnedOpen, backupStatus, focusedTask, doneToday, doneThisWeek, loanDueSoon } from '../store.js';
 import { PRIORITIES, NEED_CATS, IDEA_KINDS, ideaKind, ideaLabel } from '../models.js';
 import { ui, icon, iconBox } from '../ui.js';
 import { esc, todayStr, addDaysStr, fmtDayLong, fmtDayShort, num } from '../util.js';
-import { priorityBadge, empty, ctxBadge, ring, pinButton } from './common.js';
+import { priorityBadge, empty, ctxBadge, ring, pinButton, focusButton } from './common.js';
 
-export function taskRow(t, { today = todayStr(), move = false, showDue = false, pin = false } = {}) {
+export function taskRow(t, { today = todayStr(), move = false, showDue = false, pin = false, focus = false } = {}) {
   const overdue = t.dueDate && t.dueDate < today && !t.isDone;
   const color = PRIORITIES[t.priority].color;
   const meta = [
@@ -17,12 +17,13 @@ export function taskRow(t, { today = todayStr(), move = false, showDue = false, 
     .filter(Boolean)
     .join('');
   return `
-  <div class="row ${t.isDone ? 'done' : ''} ${t.pinned && !t.isDone ? 'pinned' : ''}" data-act="edit-task" data-id="${t.id}">
+  <div class="row ${t.isDone ? 'done' : ''} ${t.pinned && !t.isDone ? 'pinned' : ''} ${t.focused && !t.isDone ? 'focused' : ''}" data-act="edit-task" data-id="${t.id}">
     <button class="check ${t.isDone ? 'on' : ''}" style="--c:${color}" data-act="toggle-task" data-id="${t.id}" aria-label="${t.isDone ? 'إلغاء الإنجاز' : 'إنجاز'}">${t.isDone ? icon('check') : ''}</button>
     <div class="grow">
       <div class="title">${t.pinned && !t.isDone ? `<span class="pin-mark">${icon('pin')}</span>` : ''}${esc(t.title)}</div>
       ${meta ? `<div class="sub meta">${meta}</div>` : ''}
     </div>
+    ${focus && !t.isDone ? focusButton(t) : ''}
     ${pin && !t.isDone ? pinButton('task', t) : ''}
     ${move ? `<button class="pill" data-act="to-today" data-id="${t.id}">لليوم</button>` : ''}
     ${!t.isDone ? priorityBadge(t.priority) : ''}
@@ -37,6 +38,55 @@ export function ideaRow(i) {
     ${iconBox(k.icon, k.color, 'sm')}
     <div class="grow"><div class="title"><span class="pin-mark">${icon('pin')}</span>${esc(i.title)}</div>
       <div class="sub meta"><span>${esc(ideaLabel(i))}</span>${i.date ? `<span>${icon('calendar')}${fmtDayShort(i.date)}</span>` : ''}</div></div>
+  </div>`;
+}
+
+/** بطاقة «التركيز النشط»: المهمة الواحدة الجارية حتى الإنجاز أو الإلغاء اليدوي (بلا مؤقت) */
+export function focusCard() {
+  const t = focusedTask();
+  if (!t) return '';
+  return `<div class="card focus-card" data-act="edit-task" data-id="${t.id}">
+    <div class="hrow">${iconBox('target', 'var(--blue)', 'sm')}<small class="focus-lbl">تركيز نشط</small></div>
+    <h2>${esc(t.title)}</h2>
+    ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
+    <div class="btns">
+      <button class="btn-s" data-act="toggle-task" data-id="${t.id}">${icon('check')}أنجزتها</button>
+      <button class="btn-s alt" data-act="toggle-focus" data-id="${t.id}">${icon('x')}إلغاء التركيز</button>
+    </div>
+  </div>`;
+}
+
+const dueWord = (d, today) => (d < today ? 'متأخر' : d === today ? 'اليوم' : d === addDaysStr(today, 1) ? 'غدًا' : fmtDayShort(d));
+
+/** شارة خفيفة: ديون/أمانات تستحق خلال ٧ أيام (أو متأخرة) */
+export function dueSoonBadge() {
+  const list = loanDueSoon(7);
+  if (!list.length) return '';
+  const today = todayStr();
+  const first = list[0];
+  const more = list.length > 1 ? ` +${num(list.length - 1)}` : '';
+  return `<button class="soon" data-act="open-loans">${icon('clock')}<span>مستحق قريبًا: <b>${esc(first.personName)}</b> (${first.direction}) · ${dueWord(first.dueDate, today)}${more}</span>${icon('chev-l')}</button>`;
+}
+
+/** «ما أنجزتُه اليوم» (قابل للطي) + عدّاد أسبوعي */
+export function doneSection() {
+  const list = doneToday();
+  const week = doneThisWeek();
+  if (!week) return '';
+  const open = ui.doneOpen;
+  return `<div class="card done-sec">
+    <button class="done-head" data-act="toggle-done" aria-expanded="${open}">
+      <span class="grow"><b>ما أنجزتُه اليوم <small class="cnt">${num(list.length)}</small></b>
+        <small class="muted">أنجزت ${num(week)} مهمة هذا الأسبوع</small></span>
+      <span class="chev ${open ? 'open' : ''}">${icon('chev-d')}</span>
+    </button>
+    ${
+      open
+        ? list.length
+          ? `<div class="done-list">${list.map((t) => `<div class="done-item" data-act="edit-task" data-id="${t.id}"><span class="tick">${icon('check')}</span><span class="grow">${esc(t.title)}</span></div>`).join('')}</div>`
+          : '<p class="footnote">لم تُنجز شيئًا اليوم بعد.</p>'
+        : ''
+    }
   </div>`;
 }
 
@@ -57,8 +107,8 @@ export function renderToday() {
   const all = todayTasks();
   const doneCount = all.filter((t) => t.isDone).length;
   const lateCount = overdueTasks().length;
-  const pins = pinnedItems();
-  const list = all.filter((t) => !isPinnedOpen(t)); // المثبّتة تظهر في قسمها
+  const pins = pinnedItems().filter((p) => !(p.type === 'task' && p.obj.focused)); // المركَّز عليها تظهر في بطاقتها
+  const list = all.filter((t) => !isPinnedOpen(t) && !t.focused); // المثبّتة تظهر في قسمها
   const needs = urgentNeeds(3);
 
   return `
@@ -77,6 +127,8 @@ export function renderToday() {
     </div>
   </div>
 
+  ${focusCard()}
+  ${dueSoonBadge()}
   ${backupNudge()}
   ${lateCount ? `<button class="btn-s wide" data-act="move-overdue">${icon('corner-down-left')}نقل ${num(lateCount)} مهام متأخرة إلى اليوم</button>` : ''}
 
@@ -90,9 +142,11 @@ export function renderToday() {
   <h3 class="section-title">مهام اليوم</h3>
   ${
     list.length
-      ? `<div class="list">${list.map((t) => taskRow(t, { today })).join('')}</div>`
+      ? `<div class="list">${list.map((t) => taskRow(t, { today, focus: true })).join('')}</div>`
       : empty('check-circle', 'لا مهام لليوم', 'اضغط + لإضافة مهمة جديدة', 'var(--green)')
   }
+
+  ${doneSection()}
 
   <h3 class="section-title">أهم احتياجات المنزل</h3>
   ${

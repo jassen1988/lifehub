@@ -1,7 +1,7 @@
 // طبقة IndexedDB رقيقة. كل البيانات على الجهاز فقط.
 const DB_NAME = 'lifehub';
-const DB_VER = 2; // v2: أُضيف مخزن income (الترقية تحافظ على كل البيانات القديمة)
-export const STORES = ['tasks', 'ideas', 'expenses', 'needs', 'income'];
+const DB_VER = 3; // v2: مخزن income، v3: مخزن loans (الترقية تحافظ على كل البيانات القديمة)
+export const STORES = ['tasks', 'ideas', 'expenses', 'needs', 'income', 'loans'];
 
 let dbPromise = null;
 

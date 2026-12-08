@@ -1,14 +1,15 @@
 // الأوراق السفلية: الإضافة السريعة، تعديل (مهمة/فكرة/مصروف/حاجة)، تسجيل السعر، الرقم السري
-import { state, save, remove, find, toggleTask, rateFor, convertIdea } from './store.js';
-import { newTask, newIdea, newExpense, newNeed, newIncome, INCOME_SOURCES, incomeSource, newStep, CONTEXTS, PRIORITIES, RECURRENCE, IDEA_STATUS, IDEA_KINDS, ideaKind, hasSteps, EXPENSE_CATS, expenseCatEntries, NEED_CATS, CURRENCIES } from './models.js';
+import { state, save, remove, find, toggleTask, convertIdea, setLastStep, unsettleLoan } from './store.js';
+import { advance } from './recurrence.js';
+import { newTask, newIdea, newExpense, newNeed, newIncome, newLoan, LOAN_DIRS, loanDir, INCOME_SOURCES, incomeSource, newStep, CONTEXTS, PRIORITIES, RECURRENCE, IDEA_STATUS, IDEA_KINDS, ideaKind, hasSteps, EXPENSE_CATS, expenseCatEntries, NEED_CATS } from './models.js';
 import { openSheet, closeSheet, toast, undoToast, field, select, picker, toggle, formWrap, section, bindConditional, icon } from './ui.js';
-import { esc, todayStr, addDaysStr, parseAmount, msToLocalInput, localInputToMs } from './util.js';
+import { esc, todayStr, addDaysStr, fmtDayShort, parseAmount, msToLocalInput, localInputToMs, toDateStr } from './util.js';
+const msToDateStr = (ms) => toDateStr(new Date(ms));
 import { taskToICS } from './notify.js';
 import { saveFile } from './export.js';
 import * as lock from './lock.js';
 
 const entries = (obj) => Object.entries(obj).map(([k, v]) => [k, v.title]);
-const currencyOptions = () => CURRENCIES.map((c) => [c.code, `${c.code} — ${c.name}`]);
 const textInput = (name, value = '', placeholder = '', extra = '') =>
   `<input type="text" name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${extra}>`;
 const textarea = (name, value = '', placeholder = '') =>
@@ -30,6 +31,9 @@ const catPicker = (current) =>
     expenseCatEntries(current).map(([k, l]) => [k, l, EXPENSE_CATS[k].icon, EXPENSE_CATS[k].color]),
     current
   )}</div>`;
+
+const directionPicker = (current) =>
+  `<div class="pickrow"><small class="muted">الاتجاه</small>${picker('direction', [['لي', 'لي — أطلبه منه', 'arrow-down-right', '#30D158'], ['عليّ', 'عليّ — أدين له', 'arrow-up-right', '#FF9F0A']], loanDir(current))}</div>`;
 
 const sourcePicker = (current) =>
   `<div class="pickrow"><small class="muted">المصدر</small>${picker('source', Object.entries(INCOME_SOURCES).map(([k, v]) => [k, k, v.icon, v.color]), incomeSource(current))}</div>`;
@@ -74,6 +78,7 @@ function taskFields(t) {
     ${field('الأولوية', select('priority', PRIORITIES.map((p) => [p.id, p.title]), t.priority ?? 1))}
     ${field('السياق (وصف فقط)', select('context', [['', 'بدون'], ...Object.entries(CONTEXTS).map(([k, c]) => [k, c.title])], t.context || ''))}
     ${toggle('pinned', 'تثبيت كعاجلة', !!t.pinned)}
+    ${toggle('focused', 'تركيز نشط (مهمة واحدة فقط حتى تنجزها)', !!t.focused)}
     ${toggle('hasDue', 'تاريخ الاستحقاق', !!t.dueDate)}
     <div data-when="hasDue">${field('التاريخ', `<input type="date" name="dueDate" value="${t.dueDate || todayStr()}">`)}</div>
     ${field('التكرار', select('recurrence', RECURRENCE.map((l, i) => [i, l]), t.recurrence || 0))}
@@ -121,6 +126,7 @@ function readTaskFields(f) {
     priority: Number(f.priority.value),
     context: f.context.value || null,
     pinned: f.pinned.checked,
+    focused: f.focused.checked,
     dueDate: hasDue ? f.dueDate.value || todayStr() : null,
     recurrence: hasDue ? Number(f.recurrence.value) : 0,
     reminderAt: f.hasReminder.checked ? localInputToMs(f.reminderAt.value) : null,
@@ -190,7 +196,8 @@ function ideaDetails(i) {
   const kind = ideaKind(i);
   return (
     section(
-      field('الحالة', select('status', entries(IDEA_STATUS), i.status || 'raw')) +
+      field('آخر خطوة', textInput('lastStep', i.lastStep || '', 'أين توقف العمل؟ مثال: انتظار رد المورّد')) +
+        field('الحالة', select('status', entries(IDEA_STATUS), i.status || 'raw')) +
         field('الوسوم', textInput('tags', (i.tags || []).join('، '), 'مفصولة بفاصلة')) +
         toggle('pinned', 'تثبيت كعاجلة', !!i.pinned) +
         toggle('hasDate', 'تاريخ / موعد', !!i.date) +
@@ -220,6 +227,7 @@ function readIdeaFields(f, getSteps) {
   return {
     kind: f.kind.value,
     label: (f.label.value || '').trim(),
+    lastStep: (f.lastStep.value || '').trim(),
     status: f.status.value,
     tags: splitTags(f.tags.value),
     pinned: f.pinned.checked,
@@ -241,11 +249,11 @@ const KINDS = [
   ['expense', 'مصروف'],
   ['income', 'دخل'],
   ['need', 'حاجة'],
+  ['loan', 'دين'],
 ];
-const PLACEHOLDER = { task: 'ماذا يجب أن تنجز؟', idea: 'ما فكرتك أو حدثك أو مشروعك؟', expense: 'على ماذا صرفت؟', income: 'ملاحظة (اختياري) — مثال: راتب ديسمبر', need: 'ماذا تحتاج؟' };
+const PLACEHOLDER = { task: 'ماذا يجب أن تنجز؟', idea: 'ما فكرتك أو حدثك أو مشروعك؟', expense: 'على ماذا صرفت؟', income: 'ملاحظة (اختياري) — مثال: راتب ديسمبر', need: 'ماذا تحتاج؟', loan: 'اسم الشخص' };
 
 function quickFields(kind, preset = {}) {
-  const base = state.settings.baseCurrency;
   switch (kind) {
     case 'task':
       return (
@@ -264,14 +272,18 @@ function quickFields(kind, preset = {}) {
       return (
         section(`<div class="field"><span>المبلغ (د.ل.)</span><input type="text" inputmode="decimal" name="amount" placeholder="0" class="amount"></div>`) +
         section(sourcePicker('راتب')) +
-        more(section(field('التاريخ', `<input type="date" name="date" value="${todayStr()}">`)))
+        more(section(field('التاريخ', `<input type="date" name="date" value="${todayStr()}">`) + field('التكرار', select('recurrence', RECURRENCE.map((l, i) => [i, l]), 0)), 'عند اختيار تكرار يظهر بانر «سجّل الآن» في تبويب المالية عند حلول الموعد.'))
+      );
+    case 'loan':
+      return (
+        section(`<div class="field"><span>المبلغ (د.ل.)</span><input type="text" inputmode="decimal" name="amount" placeholder="0" class="amount"></div>`) +
+        section(directionPicker('لي')) +
+        more(section(toggle('hasDue', 'تاريخ الاستحقاق', false) + `<div data-when="hasDue">${field('الاستحقاق', `<input type="date" name="dueDate" value="${addDaysStr(todayStr(), 7)}">`)}</div>` + field('التاريخ', `<input type="date" name="date" value="${todayStr()}">`) + textarea('note', '', 'ملاحظة (اختياري)')))
       );
     case 'expense':
       return (
         section(
-          `<div class="field"><span>المبلغ</span><div class="inline">
-          <input type="text" inputmode="decimal" name="amount" placeholder="0" class="amount">
-          ${select('currency', currencyOptions(), base)}</div></div>`
+          `<div class="field"><span>المبلغ (د.ل.)</span><input type="text" inputmode="decimal" name="amount" placeholder="0" class="amount"></div>`
         ) +
         section(catPicker('food')) +
         more(section(field('التاريخ', `<input type="date" name="date" value="${todayStr()}">`) + textarea('note', '', 'ملاحظة (اختياري)')))
@@ -304,6 +316,7 @@ export function openQuickAdd(initialKind = 'task', preset = {}) {
         getSteps = () => [];
         if (kind === 'task') bindTaskFields(el);
         else if (kind === 'idea') getSteps = bindIdeaFields(el, []);
+        else if (kind === 'loan') bindConditional(el);
       };
       const mountFields = () => {
         el.querySelector('#qa-fields').innerHTML = quickFields(kind, preset);
@@ -332,16 +345,22 @@ export function openQuickAdd(initialKind = 'task', preset = {}) {
         if (q.context) fields.context = q.context;
         await save('task', newTask({ title: q.title, notes: f.notes.value.trim(), ...fields }));
       } else if (kind === 'idea') {
-        await save('idea', newIdea({ title: raw, ...readIdeaFields(f, getSteps) }));
+        const fields = readIdeaFields(f, getSteps);
+        await save('idea', newIdea({ title: raw, ...fields, lastStepAt: fields.lastStep ? Date.now() : null }));
       } else if (kind === 'income') {
         const amount = parseAmount(f.amount.value);
         if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
-        await save('income', newIncome({ source: f.source.value, amount, currencyCode: 'LYD', date: f.date.value || todayStr(), note: raw }));
+        const date = f.date.value || todayStr();
+        const recurrence = Number(f.recurrence.value) || 0;
+        await save('income', newIncome({ source: f.source.value, amount, currencyCode: 'LYD', date, note: raw, recurrence, nextDue: recurrence ? advance(recurrence, date, 1) : null }));
       } else if (kind === 'expense') {
         const amount = parseAmount(f.amount.value);
         if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
-        const currency = f.currency.value;
-        await save('expense', newExpense({ title: raw, amount, currency, rateToBase: rateFor(currency), category: f.category.value, date: f.date.value || todayStr(), note: f.note.value.trim() }));
+        await save('expense', newExpense({ title: raw, amount, currency: 'LYD', rateToBase: 1, category: f.category.value, date: f.date.value || todayStr(), note: f.note.value.trim() }));
+      } else if (kind === 'loan') {
+        const amount = parseAmount(f.amount.value);
+        if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
+        await save('loan', newLoan({ personName: raw, direction: f.direction.value, amount, currencyCode: 'LYD', date: f.date.value || todayStr(), dueDate: f.hasDue.checked ? f.dueDate.value || null : null, note: f.note.value.trim() }));
       } else {
         const est = parseAmount(f.estimatedPrice.value);
         await save('need', newNeed({ title: raw, category: f.category.value, urgency: Number(f.urgency.value), estimatedPrice: est > 0 ? est : null }));
@@ -426,7 +445,9 @@ export function openEditIdea(id) {
       const f = el.querySelector('form').elements;
       if (!need(f.title.value.trim(), 'اكتب عنوانًا')) return false;
       const cur = find('idea', i.id);
-      Object.assign(cur, { title: f.title.value.trim() }, readIdeaFields(f, getSteps));
+      const patch = readIdeaFields(f, getSteps);
+      if (patch.lastStep !== (cur.lastStep || '')) patch.lastStepAt = patch.lastStep ? Date.now() : null;
+      Object.assign(cur, { title: f.title.value.trim() }, patch);
       await save('idea', cur);
       return true;
     },
@@ -443,17 +464,83 @@ export function openEditIncome(id) {
       ${section(`<div class="field"><span>المبلغ (د.ل.)</span><input type="text" inputmode="decimal" name="amount" value="${x.amount}" class="amount"></div>`)}
       ${section(sourcePicker(x.source))}
       ${section(field('التاريخ', `<input type="date" name="date" value="${x.date || todayStr()}">`) + textarea('note', x.note, 'ملاحظة'))}
+      ${section(field('التكرار', select('recurrence', RECURRENCE.map((l, i) => [i, l]), x.recurrence || 0)) + `<div data-nd ${x.recurrence > 0 ? '' : 'hidden'}>${field('الاستحقاق القادم', `<input type="date" name="nextDue" value="${x.nextDue || advance(x.recurrence || 3, x.date || todayStr(), 1)}">`)}</div>`)}
       ${section(`<button type="button" class="btn danger" data-x="del">${icon('trash')}حذف الدخل</button>`)}
     `),
     onMount(el) {
+      const ff = el.querySelector('form').elements;
+      ff.recurrence.addEventListener('change', () => {
+        const r = Number(ff.recurrence.value);
+        el.querySelector('[data-nd]').hidden = !r;
+        if (r) ff.nextDue.value = advance(r, ff.date.value || todayStr(), 1);
+      });
       el.querySelector('[data-x=del]').addEventListener('click', () => deleteUndoable('income', x.id, 'حُذف الدخل'));
     },
     async onSave(el) {
       const f = el.querySelector('form').elements;
       const amount = parseAmount(f.amount.value);
       if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
-      Object.assign(find('income', x.id), { amount, source: f.source.value, currencyCode: 'LYD', date: f.date.value || todayStr(), note: f.note.value.trim() });
+      const recurrence = Number(f.recurrence.value) || 0;
+      Object.assign(find('income', x.id), { amount, source: f.source.value, currencyCode: 'LYD', date: f.date.value || todayStr(), note: f.note.value.trim(), recurrence, nextDue: recurrence ? f.nextDue.value || advance(recurrence, f.date.value || todayStr(), 1) : null });
       await save('income', find('income', x.id));
+      return true;
+    },
+  });
+}
+
+// ---------- تعديل دين / أمانة ----------
+export function openEditLoan(id) {
+  const l = find('loan', id);
+  if (!l) return;
+  openSheet({
+    title: 'تعديل الدين / الأمانة',
+    body: formWrap(`
+      ${section(textInput('personName', l.personName, 'اسم الشخص'))}
+      ${section(`<div class="field"><span>المبلغ (د.ل.)</span><input type="text" inputmode="decimal" name="amount" value="${l.amount}" class="amount"></div>`)}
+      ${section(directionPicker(l.direction))}
+      ${section(
+        field('التاريخ', `<input type="date" name="date" value="${l.date || todayStr()}">`) +
+          toggle('hasDue', 'تاريخ الاستحقاق', !!l.dueDate) +
+          `<div data-when="hasDue">${field('الاستحقاق', `<input type="date" name="dueDate" value="${l.dueDate || addDaysStr(todayStr(), 7)}">`)}</div>` +
+          textarea('note', l.note, 'ملاحظة')
+      )}
+      ${l.isSettled ? section(`<p class="footnote ok ico-line">${icon('check-circle')}سُدّد ${l.settledAt ? fmtDayShort(msToDateStr(l.settledAt)) : ''} وسُجّل ${l.direction === 'لي' ? 'كدخل' : 'كمصروف'}</p><button type="button" class="btn" data-x="unsettle">${icon('undo')}إلغاء التسوية (يحذف السجل المالي المولَّد)</button>`) : ''}
+      ${section(`<button type="button" class="btn danger" data-x="del">${icon('trash')}حذف</button>`)}
+    `),
+    onMount(el) {
+      bindConditional(el);
+      el.querySelector('[data-x=unsettle]')?.addEventListener('click', async () => {
+        await unsettleLoan(l.id);
+        closeSheet();
+        toast('أُعيد الدين مفتوحًا وحُذف السجل المالي المرتبط', 2600);
+      });
+      el.querySelector('[data-x=del]').addEventListener('click', () => deleteUndoable('loan', l.id, 'حُذف الدين'));
+    },
+    async onSave(el) {
+      const f = el.querySelector('form').elements;
+      const amount = parseAmount(f.amount.value);
+      if (!need(f.personName.value.trim(), 'اكتب اسم الشخص')) return false;
+      if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
+      const cur = find('loan', l.id);
+      Object.assign(cur, { personName: f.personName.value.trim(), amount, direction: f.direction.value, currencyCode: 'LYD', date: f.date.value || todayStr(), dueDate: f.hasDue.checked ? f.dueDate.value || null : null, note: f.note.value.trim() });
+      await save('loan', cur);
+      return true;
+    },
+  });
+}
+
+// ---------- تعديل «آخر خطوة» بسرعة ----------
+export function openLastStep(id) {
+  const i = find('idea', id);
+  if (!i) return;
+  openSheet({
+    title: 'آخر خطوة',
+    body: formWrap(section(`<div class="field"><span>${esc(i.title)}</span></div>` + textarea('lastStep', i.lastStep || '', 'أين توقف العمل؟ مثال: أرسلت العرض وبانتظار الرد'), 'سطر قصير يظهر على البطاقة ليعيدك لمكان التوقف. اتركه فارغًا لمسحه.')),
+    onMount(el) {
+      setTimeout(() => el.querySelector('form').elements.lastStep.focus(), 350);
+    },
+    async onSave(el) {
+      await setLastStep(i.id, el.querySelector('form').elements.lastStep.value);
       return true;
     },
   });
@@ -467,15 +554,11 @@ export function openEditExpense(id) {
     title: 'تعديل المصروف',
     body: formWrap(`
       ${section(textInput('title', e.title, 'العنوان'))}
-      ${section(
-        `<div class="field"><span>المبلغ</span><div class="inline">
-          <input type="text" inputmode="decimal" name="amount" value="${e.amount}" class="amount">
-          ${select('currency', currencyOptions(), e.currency)}</div></div>`
-      )}
+      ${section(`<div class="field"><span>المبلغ (${e.currency === 'LYD' ? 'د.ل.' : esc(e.currency)})</span><input type="text" inputmode="decimal" name="amount" value="${e.amount}" class="amount"></div>`)}
       ${section(catPicker(e.category))}
       ${section(
         field('التاريخ', `<input type="date" name="date" value="${e.date || todayStr()}">`) + textarea('note', e.note, 'ملاحظة'),
-        'عند تغيير العملة يُستخدم سعر التحويل الحالي من الإعدادات.'
+        e.currency === 'LYD' ? '' : 'هذا المصروف مسجَّل بعملة أخرى من إصدار سابق؛ يبقى كما هو.'
       )}
       ${section(`<button type="button" class="btn danger" data-x="del">${icon('trash')}حذف المصروف</button>`)}
     `),
@@ -488,10 +571,6 @@ export function openEditExpense(id) {
       if (!need(f.title.value.trim(), 'اكتب عنوانًا')) return false;
       if (!need(amount > 0, 'أدخل مبلغًا صحيحًا')) return false;
       const cur = find('expense', e.id);
-      if (f.currency.value !== cur.currency) {
-        cur.rateToBase = rateFor(f.currency.value);
-        cur.currency = f.currency.value;
-      }
       Object.assign(cur, { title: f.title.value.trim(), amount, category: f.category.value, date: f.date.value || todayStr(), note: f.note.value.trim() });
       await save('expense', cur);
       return true;
@@ -547,10 +626,7 @@ export function openLogPrice(id) {
     body: formWrap(`
       ${section(`<div class="field"><span>${esc(n.title)}</span></div>`)}
       ${section(
-        `<div class="field"><span>السعر</span><div class="inline">
-          <input type="text" inputmode="decimal" name="amount" value="${n.estimatedPrice ?? ''}" placeholder="0" class="amount">
-          ${select('currency', currencyOptions(), state.settings.baseCurrency)}</div></div>` +
-          ''
+        `<div class="field"><span>السعر (د.ل.)</span><input type="text" inputmode="decimal" name="amount" value="${n.estimatedPrice ?? ''}" placeholder="0" class="amount"></div>`
       )}
       ${section(catPicker(NEED_CATS[n.category]?.expense || 'other'))}
       ${n.isBought ? '' : section(`<button type="button" class="btn" data-x="skip">تخطّي التسجيل — تحديد كمشتراة فقط</button>`)}
@@ -566,8 +642,7 @@ export function openLogPrice(id) {
       const f = el.querySelector('form').elements;
       const amount = parseAmount(f.amount.value);
       if (!need(amount > 0, 'أدخل السعر')) return false;
-      const currency = f.currency.value;
-      await save('expense', newExpense({ title: n.title, amount, currency, rateToBase: rateFor(currency), category: f.category.value, date: todayStr(), sourceNeedId: n.id }));
+      await save('expense', newExpense({ title: n.title, amount, currency: 'LYD', rateToBase: 1, category: f.category.value, date: todayStr(), sourceNeedId: n.id }));
       await markBought();
       toast('سُجّل كمصروف', 1800);
       return true;

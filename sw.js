@@ -1,6 +1,6 @@
 // Service Worker: يخزّن كل ملفات التطبيق لتعمل دون إنترنت.
 // عند أي تعديل على الملفات: غيّر رقم VERSION ليُحدَّث التخزين لدى المستخدم.
-const VERSION = 'lifehub-v1.0.4';
+const VERSION = 'lifehub-v1.0.5';
 
 const ASSETS = [
   './',

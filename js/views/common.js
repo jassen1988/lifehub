@@ -17,6 +17,10 @@ export const ctxBadge = (key) => {
 export const pinButton = (kind, obj) =>
   `<button class="pin-btn ${obj.pinned ? 'on' : ''}" data-act="toggle-pin" data-kind="${kind}" data-id="${obj.id}" aria-label="${obj.pinned ? 'إلغاء التثبيت' : 'تثبيت كعاجل'}" aria-pressed="${!!obj.pinned}">${icon('pin')}</button>`;
 
+/** زر «تركيز نشط» (مهمة واحدة فقط) */
+export const focusButton = (t) =>
+  `<button class="focus-btn ${t.focused ? 'on' : ''}" data-act="toggle-focus" data-id="${t.id}" aria-label="${t.focused ? 'إلغاء التركيز' : 'تركيز نشط على هذه المهمة'}" aria-pressed="${!!t.focused}">${icon('target')}</button>`;
+
 /** حلقة تقدم SVG (أبيض على أزرق داكن عند وضعها داخل .summary) */
 export function ring(done, total, label = 'أُنجز') {
   const R = 26;

@@ -4,7 +4,7 @@ import { IDEA_STATUS, IDEA_KINDS, ideaKind, ideaLabel, hasSteps, stepProgress } 
 import { ui, icon, iconBox } from '../ui.js';
 import { esc, fmtDayShort, num } from '../util.js';
 import { badge, empty, msToDateStr, pinButton, ring } from './common.js';
-import { taskRow } from './today.js';
+import { taskRow, focusCard } from './today.js';
 
 const FILTERS = [
   ['all', 'الكل'],
@@ -20,6 +20,14 @@ const byDue = (a, b) =>
   (a.dueDate || '9999').localeCompare(b.dueDate || '9999') ||
   b.priority - a.priority ||
   a.createdAt - b.createdAt;
+
+/** سطر «آخر خطوة»: أين توقف العمل. اضغطه للتعديل السريع */
+function lastStepLine(i, kind) {
+  if (i.lastStep)
+    return `<button class="laststep" data-act="edit-laststep" data-id="${i.id}" aria-label="تعديل آخر خطوة">${icon('flag')}<span class="grow"><small>آخر خطوة${i.lastStepAt ? ' · ' + fmtDayShort(msToDateStr(i.lastStepAt)) : ''}</small>${esc(i.lastStep)}</span>${icon('edit')}</button>`;
+  if (kind === 'event' || i.convertedAt) return '';
+  return `<button class="laststep empty" data-act="edit-laststep" data-id="${i.id}">${icon('plus')}<span>أضف «آخر خطوة»</span></button>`;
+}
 
 function ideaCard(i) {
   const kind = ideaKind(i);
@@ -44,6 +52,7 @@ function ideaCard(i) {
         ${pinButton('idea', i)}
       </div>
       ${i.notes ? `<p class="notes">${esc(i.notes)}</p>` : ''}
+      ${lastStepLine(i, kind)}
       ${stepsHtml}
       <div class="tags">${badge(IDEA_STATUS[i.status]?.title || '', IDEA_STATUS[i.status]?.color || 'var(--gray)')}${(i.tags || []).map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>
       <div class="foot">
@@ -88,7 +97,7 @@ export function renderTasks() {
   if (f === 'all' || f === 'task') {
     parts.push(
       open.length
-        ? `<h3 class="section-title">المهام المفتوحة <small>${num(open.length)}</small></h3><div class="list">${open.map((t) => taskRow(t, { showDue: true, pin: true })).join('')}</div>`
+        ? `<h3 class="section-title">المهام المفتوحة <small>${num(open.length)}</small></h3><div class="list">${open.map((t) => taskRow(t, { showDue: true, pin: true, focus: true })).join('')}</div>`
         : f === 'task'
           ? empty('check-circle', 'لا مهام مفتوحة', 'اضغط + لإضافة مهمة', 'var(--green)')
           : ''
@@ -119,6 +128,7 @@ export function renderTasks() {
       <div><small>متبقية</small><b>${num(prog.open)}</b></div>
     </div>
   </div>
+  ${focusCard()}
   <div class="chips tabs">${chips}</div>
   ${sub}
   ${parts.join('')}`;

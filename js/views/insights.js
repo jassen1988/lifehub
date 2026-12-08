@@ -1,5 +1,4 @@
 import { state, backupStatus } from '../store.js';
-import { CURRENCIES } from '../models.js';
 import { ui, icon, iconBox } from '../ui.js';
 import { LOCALE, esc, num } from '../util.js';
 import * as lock from '../lock.js';
@@ -8,25 +7,13 @@ import { empty } from './common.js';
 
 function settingsSection() {
   const s = state.settings;
-  const rates = CURRENCIES.filter((c) => c.code !== s.baseCurrency)
-    .map(
-      (c) => `
-      <label class="field"><span>١ ${c.code} =</span>
-        <div class="inline"><input type="text" inputmode="decimal" data-change="rate" data-code="${c.code}" value="${s.rates[c.code] ?? ''}" placeholder="1"><small class="muted">${s.baseCurrency}</small></div>
-      </label>`
-    )
-    .join('');
-
   return `
-  <h3 class="section-title">الميزانية والعملات</h3>
+  <h3 class="section-title">الميزانية</h3>
   <div class="group">
-    <label class="field"><span>الميزانية الشهرية</span>
+    <label class="field"><span>الميزانية الشهرية (د.ل.)</span>
       <input type="text" inputmode="decimal" data-change="budget" value="${s.monthlyBudget || ''}" placeholder="0"></label>
-    <label class="field"><span>العملة الأساسية</span>
-      <select data-change="base">${CURRENCIES.map((c) => `<option value="${c.code}"${c.code === s.baseCurrency ? ' selected' : ''}>${c.name} (${c.code})</option>`).join('')}</select></label>
-    ${rates}
   </div>
-  <p class="footnote">أسعار التحويل تُحفظ مع كل مصروف وقت تسجيله، فلا تتغير الأرقام القديمة عند تعديلها لاحقًا. غيّر العملة الأساسية في بداية استخدامك فقط، فالمصروفات القديمة لا يُعاد حسابها.</p>`;
+  <p class="footnote">كل المبالغ في LifeHub بالدينار الليبي (LYD / د.ل.).</p>`;
 }
 
 function securitySection() {
@@ -72,6 +59,7 @@ function backupSection() {
     ['الأفكار', state.ideas.length],
     ['المصروفات', state.expenses.length],
     ['الدخل', state.income.length],
+    ['الديون', state.loans.length],
     ['الاحتياجات', state.needs.length],
   ]
     .map(([l, n]) => `<div><b>${num(n)}</b><small>${l}</small></div>`)
@@ -90,9 +78,9 @@ function backupSection() {
     <label class="btn file">${icon('download')}استيراد واستعادة نسخة (JSON)<input type="file" accept="application/json,.json" data-change="import" hidden></label>
     <button class="btn" data-act="export-csv">${icon('table')}تصدير المصروفات (CSV)</button>
   </div>
-  <p class="footnote">يشمل التصدير المهام والأفكار والمصروفات والاحتياجات والإعدادات. عند الاستيراد ترى ملخصًا بمحتوى الملف قبل التأكيد. مسح بيانات Safari أو حذف التطبيق يمسح بياناتك، فاحتفظ بنسخة في «الملفات» أو iCloud Drive.</p>
+  <p class="footnote">يشمل التصدير المهام والأفكار والمصروفات والدخل والديون والاحتياجات والإعدادات. عند الاستيراد ترى ملخصًا بمحتوى الملف قبل التأكيد. مسح بيانات Safari أو حذف التطبيق يمسح بياناتك، فاحتفظ بنسخة في «الملفات» أو iCloud Drive.</p>
   <div class="group"><button class="btn danger" data-act="wipe">${icon('trash')}حذف كل البيانات</button></div>
-  <p class="footnote center">التخزين الدائم: ${ui.persisted ? 'مفعّل' : 'غير مضمون'} · LifeHub PWA 1.0.4</p>`;
+  <p class="footnote center">التخزين الدائم: ${ui.persisted ? 'مفعّل' : 'غير مضمون'} · LifeHub PWA 1.0.5</p>`;
 }
 
 export function renderInsights() {

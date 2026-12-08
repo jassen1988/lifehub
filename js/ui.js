@@ -10,6 +10,8 @@ export const ui = {
   ideaTag: null,
   reportMonth: monthKey(todayStr()), // شهر التقارير في المالية
   incomeSource: null, // تصفية سجل الدخل حسب المصدر
+  loanDir: 'all', // تصفية الديون: all | لي | عليّ
+  doneOpen: false, // قسم «ما أنجزتُه اليوم» مطوي افتراضيًا
   reportCat: null, // تصفية سجل الشهر حسب التصنيف
 };
 
@@ -68,6 +70,9 @@ const ICONS = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   'chev-d': '<path d="M5 9l7 7 7-7"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  loan: '<path d="M7 7h13l-3-3M17 17H4l3 3"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
 };
 

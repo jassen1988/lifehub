@@ -1,13 +1,13 @@
 // نقطة الدخول: الإقلاع، العرض، الأحداث، القفل، تسجيل Service Worker
 import * as store from './store.js';
-import { state, subscribe, toggleTask, togglePin, toggleStep, convertIdea, moveTaskToToday, moveToToday, find, save, remove, wipeAll, saveSettings, snoozeBackupNudge } from './store.js';
+import { state, subscribe, toggleTask, togglePin, toggleFocus, settleLoan, unsettleLoan, registerRecurringIncome, undoRegisterIncome, toggleStep, convertIdea, moveTaskToToday, moveToToday, find, save, remove, wipeAll, saveSettings, snoozeBackupNudge } from './store.js';
 import { ui, icon, iconBox, toast, undoToast } from './ui.js';
 import { parseAmount, addMonthsKey, monthKey, todayStr } from './util.js';
 import { renderToday } from './views/today.js';
 import { renderTasks } from './views/tasks.js';
 import { renderFinance } from './views/finance.js';
 import { renderInsights } from './views/insights.js';
-import { openQuickAdd, openEditTask, openEditIdea, openEditExpense, openEditIncome, openEditNeed, openLogPrice, openPinSetup, openPinVerify } from './sheets.js';
+import { openQuickAdd, openEditTask, openEditIdea, openEditExpense, openEditIncome, openEditLoan, openLastStep, openEditNeed, openLogPrice, openPinSetup, openPinVerify } from './sheets.js';
 import * as lock from './lock.js';
 import * as notify from './notify.js';
 import { exportJSON, exportCSV, parseBackupFile, importParsed, summarize } from './export.js';
@@ -52,7 +52,7 @@ function switchTab(tab) {
 const A = {
   tab: (el) => switchTab(el.dataset.tab),
   fab: () => {
-    if (ui.tab === 'finance') return openQuickAdd({ needs: 'need', income: 'income' }[ui.financeSeg] || 'expense');
+    if (ui.tab === 'finance') return openQuickAdd({ needs: 'need', income: 'income', loans: 'loan' }[ui.financeSeg] || 'expense');
     if (ui.tab === 'tasks' && !['all', 'task'].includes(ui.taskFilter)) return openQuickAdd('idea', { ideaKind: ui.taskFilter });
     openQuickAdd(DEFAULT_KIND[ui.tab]);
   },
@@ -69,6 +69,27 @@ const A = {
   },
   'toggle-pin': async (el) => {
     await togglePin(el.dataset.kind, el.dataset.id);
+  },
+  'toggle-focus': async (el) => {
+    const on = await toggleFocus(el.dataset.id);
+    toast(on ? 'تركيز نشط: هذه مهمتك الآن حتى تنجزها' : 'أُلغي التركيز', 2200);
+  },
+  'toggle-done': () => ((ui.doneOpen = !ui.doneOpen), paint()),
+  'edit-laststep': (el) => openLastStep(el.dataset.id),
+  'edit-loan': (el) => openEditLoan(el.dataset.id),
+  'loan-dir': (el) => ((ui.loanDir = el.dataset.v), paint()),
+  'open-loans': () => ((ui.tab = 'finance'), (ui.financeSeg = 'loans'), (ui.screen = null), paint()),
+  'settle-loan': async (el) => {
+    const r = await settleLoan(el.dataset.id);
+    if (!r) return;
+    const kindWord = r.recordKind === 'income' ? 'سُجّل دخلًا' : 'سُجّل مصروفًا';
+    undoToast(`سُدّد الدين — ${kindWord}`, () => unsettleLoan(r.before.id, r.before));
+  },
+  'register-income': async (el) => {
+    const id = el.dataset.id;
+    const info = await registerRecurringIncome(id);
+    if (!info) return;
+    undoToast('سُجّل الدخل', () => undoRegisterIncome(id, info));
   },
   'toggle-step': (el) => toggleStep(el.dataset.id, el.dataset.step),
   'task-filter': (el) => ((ui.taskFilter = el.dataset.v), (ui.ideaStatus = null), (ui.ideaTag = null), paint()),
@@ -126,7 +147,7 @@ const A = {
   'export-json': () => exportJSON(),
   'export-csv': () => exportCSV(),
   wipe: async () => {
-    if (!confirm('حذف كل المهام والأفكار والمصروفات والاحتياجات من هذا الجهاز؟ لا يمكن التراجع.')) return;
+    if (!confirm('حذف كل المهام والأفكار والمصروفات والدخل والديون والاحتياجات من هذا الجهاز؟ لا يمكن التراجع.')) return;
     if (!confirm('تأكيد أخير: هل أخذت نسخة احتياطية؟ سيُحذف كل شيء.')) return;
     await wipeAll();
     toast('تم حذف كل البيانات');
@@ -157,14 +178,6 @@ document.addEventListener('change', async (e) => {
     if (kind === 'budget') {
       const v = parseAmount(el.value);
       await saveSettings({ monthlyBudget: v && v > 0 ? v : 0 });
-    } else if (kind === 'base') {
-      await saveSettings({ baseCurrency: el.value });
-    } else if (kind === 'rate') {
-      const v = parseAmount(el.value);
-      const rates = { ...state.settings.rates };
-      if (v && v > 0) rates[el.dataset.code] = v;
-      else delete rates[el.dataset.code];
-      await saveSettings({ rates });
     } else if (kind === 'lock') {
       if (el.checked) {
         el.checked = false;

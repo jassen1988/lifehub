@@ -92,6 +92,7 @@ export const newTask = (o = {}) => ({
   firedFor: null, // آخر reminderAt أُطلق تذكيره (يمنع التكرار)
   context: null,
   pinned: false,
+  focused: false, // تركيز نشط حتى الإنجاز (مهمة واحدة فقط في كل مرة)
   recurrence: 0,
   nextSpawned: false,
   sourceIdeaId: null,
@@ -109,12 +110,15 @@ export const newIdea = (o = {}) => ({
   date: null, // تاريخ الحدث/الموعد (اختياري)
   pinned: false,
   steps: [], // [{id,title,done}] للمشروع/الهدف
+  lastStep: '', // «آخر خطوة»: أين توقف العمل
+  lastStepAt: null,
   createdAt: Date.now(),
   convertedAt: null,
   ...o,
 });
 
-// الدخل: بالدينار الليبي (LYD / د.ل.) فقط، بلا تعدد عملات. التكرار مؤجَّل لتحديث لاحق.
+// الدخل: بالدينار الليبي (LYD / د.ل.) فقط، بلا تعدد عملات.
+// الدخل المتكرر: السجل ذو recurrence>0 هو «القالب»، وnextDue موعد الاستحقاق القادم (يُسجَّل بنقرة من تبويب المالية).
 export const INCOME_SOURCES = {
   'راتب': { icon: 'wallet', color: '#0A84FF' },
   'عمل حر': { icon: 'briefcase', color: '#FF9F0A' },
@@ -129,6 +133,25 @@ export const newIncome = (o = {}) => ({
   currencyCode: 'LYD',
   date: null,
   note: '',
+  recurrence: 0, // 0 بدون، 1 يوميًا، 2 أسبوعيًا، 3 شهريًا (نفس نمط المهام)
+  nextDue: null, // YYYY-MM-DD
+  ...o,
+});
+
+// الديون والأمانات (LYD فقط). direction: «لي» = أطلب من الشخص، «عليّ» = أدين له.
+export const LOAN_DIRS = ['لي', 'عليّ'];
+export const loanDir = (d) => (LOAN_DIRS.includes(d) ? d : 'لي');
+export const newLoan = (o = {}) => ({
+  id: uid(),
+  personName: '',
+  direction: 'لي',
+  amount: 0,
+  currencyCode: 'LYD',
+  date: null,
+  dueDate: null,
+  note: '',
+  isSettled: false,
+  settledAt: null,
   ...o,
 });
 

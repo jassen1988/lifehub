@@ -1,17 +1,32 @@
 // تبويب «المالية»: المصروفات اليومية، التقارير الشهرية، قائمة الاحتياجات
-import { state, incomeInMonth, sumIncome, expensesInMonth, sumBase, hasExpenseForNeed, spendToday, monthCompare, categoryTotals, lastMonths, earliestExpenseMonth } from '../store.js';
-import { NEED_CATS, PRIORITIES, expenseCat, INCOME_SOURCES, incomeSource } from '../models.js';
+import { state, dueIncomes, loanTotals, incomeInMonth, sumIncome, expensesInMonth, sumBase, hasExpenseForNeed, spendToday, monthCompare, categoryTotals, lastMonths, earliestExpenseMonth } from '../store.js';
+import { NEED_CATS, PRIORITIES, RECURRENCE, expenseCat, INCOME_SOURCES, incomeSource } from '../models.js';
 import { ui, icon, iconBox } from '../ui.js';
 import { esc, todayStr, monthKey, addMonthsKey, fmtDayShort, fmtMonth, fmtMonthShort, money, num } from '../util.js';
-import { priorityBadge, empty } from './common.js';
+import { priorityBadge, empty, msToDateStr } from './common.js';
 
 export function renderFinance() {
   const seg = (v, l) => `<button class="${ui.financeSeg === v ? 'on' : ''}" data-act="fin-seg" data-v="${v}">${l}</button>`;
-  const body = { reports: renderReports, needs: renderNeeds, income: renderIncome }[ui.financeSeg]?.() ?? renderExpenses();
+  const body = { reports: renderReports, needs: renderNeeds, income: renderIncome, loans: renderLoans }[ui.financeSeg]?.() ?? renderExpenses();
   return `
   <div class="page-head"><h1>المالية</h1></div>
-  <div class="seg wide">${seg('expenses', 'المصروفات')}${seg('income', 'الدخل')}${seg('reports', 'التقارير')}${seg('needs', 'الاحتياجات')}</div>
+  ${recurringBanner()}
+  <div class="seg wide">${seg('expenses', 'المصروفات')}${seg('income', 'الدخل')}${seg('loans', 'الديون')}${seg('reports', 'التقارير')}${seg('needs', 'الاحتياجات')}</div>
   ${body}`;
+}
+
+/** بانر الدخل المتكرر المستحق: تسجيل بنقرة واحدة مع تراجع */
+function recurringBanner() {
+  return dueIncomes()
+    .map((x) => {
+      const label = x.source === 'راتب' && x.recurrence === 3 ? 'راتب الشهر' : x.note || incomeSource(x.source);
+      return `<div class="card due-banner">
+        <div class="hrow">${iconBox('repeat', 'var(--green)', 'sm')}<div class="grow"><b>${esc(label)} مستحق — سجّل الآن؟</b>
+          <div class="sub"><span class="pos">+ ${money(x.amount, 'LYD')}</span> · استحقاق ${fmtDayShort(x.nextDue)}</div></div></div>
+        <div class="btns"><button class="btn-s" data-act="register-income" data-id="${x.id}">${icon('check')}سجّل الآن</button></div>
+      </div>`;
+    })
+    .join('');
 }
 
 const catBadge = (key) => {
@@ -99,7 +114,7 @@ function incomeRow(x) {
     <div class="row" data-act="edit-income" data-id="${x.id}">
       ${iconBox(src.icon, src.color, 'md')}
       <div class="grow"><div class="title">${esc(x.note || incomeSource(x.source))}</div>
-        <div class="sub meta"><span class="badge" style="--c:${src.color}">${esc(incomeSource(x.source))}</span><span>${fmtDayShort(x.date)}</span></div></div>
+        <div class="sub meta"><span class="badge" style="--c:${src.color}">${esc(incomeSource(x.source))}</span><span>${fmtDayShort(x.date)}</span>${x.recurrence > 0 ? `<span title="دخل متكرر">${icon('repeat')}${RECURRENCE[x.recurrence]}${x.nextDue ? ' · التالي ' + fmtDayShort(x.nextDue) : ''}</span>` : ''}</div></div>
       <div class="end"><b class="pos">+ ${money(x.amount, 'LYD')}</b></div>
     </div>`;
 }
@@ -260,4 +275,52 @@ function renderNeeds() {
         .join('')}</div>`;
     })
     .join('');
+}
+
+// ---------- الديون والأمانات (LYD فقط) ----------
+function loanRow(l) {
+  const out = l.direction === 'عليّ';
+  const color = out ? '#FF9F0A' : '#30D158';
+  const today = todayStr();
+  const late = !l.isSettled && l.dueDate && l.dueDate < today;
+  const meta = [
+    `<span class="badge" style="--c:${color}">${l.direction}</span>`,
+    l.dueDate && !l.isSettled ? `<span class="${late ? 'red' : ''}">${icon('calendar')}${late ? 'متأخر منذ ' : 'يستحق '}${fmtDayShort(l.dueDate)}</span>` : '',
+    l.isSettled && l.settledAt ? `<span>${icon('check-circle')}سُدّد ${fmtDayShort(msToDateStr(l.settledAt))}</span>` : '',
+    l.note ? `<span>${esc(l.note)}</span>` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  return `
+    <div class="row ${l.isSettled ? 'done' : ''}" data-act="edit-loan" data-id="${l.id}">
+      ${iconBox('loan', color, 'md')}
+      <div class="grow"><div class="title">${esc(l.personName)}</div><div class="sub meta">${meta}</div></div>
+      <div class="end"><b>${money(l.amount, 'LYD')}</b>${l.isSettled ? '' : `<div><button class="pill" data-act="settle-loan" data-id="${l.id}">${icon('check')}سُدّد</button></div>`}</div>
+    </div>`;
+}
+
+function renderLoans() {
+  const dir = ui.loanDir;
+  const t = loanTotals();
+  const open = state.loans.filter((l) => !l.isSettled);
+  const done = state.loans.filter((l) => l.isSettled).sort((a, b) => (b.settledAt || 0) - (a.settledAt || 0));
+  const byDir = (l) => dir === 'all' || l.direction === dir;
+  const list = open.filter(byDir).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || (b.date || '').localeCompare(a.date || ''));
+  const chip = (v, label, n) => `<button class="chip ${dir === v ? 'on' : ''}" data-act="loan-dir" data-v="${v}">${label}<small>${num(n)}</small></button>`;
+  const doneList = done.filter(byDir);
+  return `
+  <div class="card">
+    <div class="inc-sum two">
+      <div><small class="muted">لي (مستحق لي)</small><b class="pos">${money(t.forMe, 'LYD')}</b></div>
+      <div><small class="muted">عليّ (أدين به)</small><b style="color:var(--orange)">${money(t.onMe, 'LYD')}</b></div>
+    </div>
+  </div>
+  <div class="chips tabs three">${chip('all', 'الكل', open.length)}${chip('لي', 'لي', open.filter((l) => l.direction === 'لي').length)}${chip('عليّ', 'عليّ', open.filter((l) => l.direction === 'عليّ').length)}</div>
+  ${
+    list.length
+      ? `<div class="list">${list.map(loanRow).join('')}</div>`
+      : empty('loan', 'لا ديون أو أمانات مفتوحة', 'اضغط + لتسجيل دين أو أمانة بالدينار الليبي', 'var(--green)')
+  }
+  ${doneList.length ? `<h3 class="section-title">المسدَّدة <small>${num(doneList.length)}</small></h3><div class="list">${doneList.slice(0, 15).map(loanRow).join('')}</div>` : ''}
+  <p class="footnote">زر «سُدّد» يسجّل تلقائيًا دخلًا (لي) أو مصروفًا (عليّ) بنفس المبلغ، ويمكنك التراجع فورًا.</p>`;
 }
